@@ -1,0 +1,4 @@
+{
+  "name": "presence_indicator",
+  "build": { "libArchive": false }
+}
