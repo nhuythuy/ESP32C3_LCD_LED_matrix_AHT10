@@ -1,0 +1,7 @@
+{
+  "name": "season_greeting",
+  "build": {
+    "libArchive": false,
+    "srcFilter": ["+<*.cpp>", "-<test_calendar.cpp>"]
+  }
+}

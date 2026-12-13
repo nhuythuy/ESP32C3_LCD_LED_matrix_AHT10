@@ -11,6 +11,10 @@ WLED reboots.
 Serial reaches *state* only (segments, presets, brightness, ...). Config -- LED count,
 current limit, 2D layout, time zone, buttons -- is set from the web UI / app.
 
+A "v": true reply is ~2 KB, which takes ~170 ms at 115200 baud, and WLED's loop waits for
+it. Poll every few seconds at most while timing anything on the panels: polling several
+times a second visibly slows the effects (a 10.8 s greeting scroll took 14.6 s).
+
     python3 wled_serial.py '{"v":true}'           # print a status summary
     python3 wled_serial.py '{"bri":90}'           # send any state command
 """
@@ -44,7 +48,10 @@ def send(s, cmd, wait=3.0):
         for line in buf.decode(errors="replace").splitlines():
             line = line.strip()
             if line.startswith("{") and line.endswith("}"):
-                return json.loads(line)
+                try:
+                    return json.loads(line)
+                except json.JSONDecodeError:  # a garbled line: keep reading
+                    pass
     return None
 
 

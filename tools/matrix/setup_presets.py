@@ -1,10 +1,16 @@
 """Recreate the clock presets on the board over USB serial (see ../../ESP32_LED_matrix.md).
 
-   11 Date       DD / MM / YY, amber (so it can't be mistaken for the time)
-   12 Time       HH / MM / SS, green
+   11 Date       DD | MM | YY, two digits per panel, amber (can't be mistaken for the time)
+   12 Time       HH | MM | SS, green
    13 Animation  stored as a raw API call, so the random effect (one of 8 non-audio 2D
                  effects, IDs 176-183) and palette (6-59) are re-rolled every time
-   10 Auto       playlist 11 -> 12 -> 13, 5 s each, forever; made the boot preset
+   14 Greeting   one line of scrolling text across all three panels, 8 px font; text,
+                 colours and scroll speed are set live by the season_greeting usermod
+   10 Auto       playlist 11 -> 12 -> 13 (5 s each) -> 14 (one full scroll, ~10 s; 15 s
+                 cap), forever; made the boot preset
+
+The panels are 8x8 and laid out along the matrix's long side, read from the board: side
+by side (24x8, the current build) or stacked (8x24, the first build).
 
 Presets live in the board's file system, not in this repo: run this after a flash erase
 or on a new board, once LED count, 2D layout and current limit are set in the app.
@@ -20,19 +26,26 @@ GREEN, AMBER = [0, 255, 0], [255, 110, 0]
 BRIGHTNESS = 90  # keeps the busiest digits (08:08:08) under the 450 mA limit
 
 
-def text_seg(i, y, name, col):
-    """One 8x8 panel of static Scrolling Text: two digits in font 0 are 7 px wide, so they
-    fit the panel and WLED centres them instead of scrolling."""
-    return {"id": i, "start": 0, "stop": 8, "startY": y, "stopY": y + 8, "grp": 1, "spc": 0, "of": 0,
-            "on": True, "bri": 255, "frz": False, "fx": 122, "sx": 128, "ix": 128,
-            "c1": 0, "c2": 0, "c3": 16, "o1": False, "o2": False, "o3": False, "pal": 0,
-            "rev": False, "rY": False, "mi": False, "mY": False,
-            "col": [col, [0, 0, 0], [0, 0, 0]], "n": name}
+def area(x, y, w, h):
+    return {"start": x, "stop": x + w, "startY": y, "stopY": y + h}
 
 
-def text_preset(s, pid, name, tokens, col):
+def text_seg(i, box, name, col, font_c2=0):
+    """Scrolling Text in `box`. On one 8x8 panel two digits in font 0 are 7 px wide, so they
+    fit and WLED centres them instead of scrolling."""
+    return dict(box, id=i, grp=1, spc=0, of=0, on=True, bri=255, frz=False, fx=122, sx=128, ix=128,
+                c1=0, c2=font_c2, c3=16, o1=False, o2=False, o3=False, pal=0,
+                rev=False, rY=False, mi=False, mY=False, col=[col, [0, 0, 0], [0, 0, 0]], n=name)
+
+
+def panels(w, h):
+    """The three 8x8 panels in reading order, along the long side."""
+    return [area(8 * k, 0, 8, 8) if w > h else area(0, 8 * k, 8, 8) for k in range(3)]
+
+
+def text_preset(s, pid, name, tokens, col, boxes):
     send(s, {"on": True, "bri": BRIGHTNESS, "transition": 0,
-             "seg": [text_seg(k, 8 * k, tokens[k], col) for k in range(3)]})
+             "seg": [text_seg(k, boxes[k], tokens[k], col) for k in range(3)]})
     time.sleep(1.5)
     send(s, {"psave": pid, "n": name, "ib": True, "sb": True})
     time.sleep(2.5)  # state presets are saved asynchronously
@@ -41,19 +54,36 @@ def text_preset(s, pid, name, tokens, col):
 
 def main():
     s = open_port()
-    text_preset(s, 11, "Date", ["#DD0", "#MO0", "#YY"], AMBER)
-    text_preset(s, 12, "Time", ["#HH0", "#MM0", "#SS0"], GREEN)
+    matrix = send(s, {"v": True})["info"]["leds"]["matrix"]
+    w, h = matrix["w"], matrix["h"]
+    print(f"matrix {w}x{h}:", "panels side by side" if w > h else "panels stacked")
+    boxes, whole = panels(w, h), area(0, 0, w, h)
+
+    text_preset(s, 11, "Date", ["#DD0", "#MO0", "#YY"], AMBER, boxes)
+    text_preset(s, 12, "Time", ["#HH0", "#MM0", "#SS0"], GREEN, boxes)
 
     send(s, {"psave": 13, "n": "Animation", "o": True, "on": True, "bri": BRIGHTNESS, "transition": 0,
-             "seg": [{"id": 0, "start": 0, "stop": 8, "startY": 0, "stopY": 24, "grp": 1, "spc": 0, "of": 0,
-                      "on": True, "bri": 255, "frz": False, "fx": "176~184r", "fxdef": True,
-                      "pal": "6~60r", "rev": False, "rY": False, "mi": False, "mY": False},
+             "seg": [dict(whole, id=0, grp=1, spc=0, of=0, on=True, bri=255, frz=False,
+                          fx="176~184r", fxdef=True, pal="6~60r", rev=False, rY=False, mi=False, mY=False),
                      {"id": 1, "stop": 0}, {"id": 2, "stop": 0}]})
     time.sleep(2.5)
     print("saved 13 Animation")
 
+    # Greeting page: one segment over the whole matrix. The usermod rewrites text, colours
+    # and speed; the values here are the layout, the font and a Christmas look to start from.
+    text = text_seg(0, whole, "God Jul", [255, 255, 255], font_c2=150)  # font 2: console 6x8
+    text["o1"] = True                    # Gradient: colour 1 (top row) -> colour 3 (bottom row)
+    text["col"][2] = [255, 0, 0]
+    send(s, {"on": True, "bri": BRIGHTNESS, "transition": 0,
+             "seg": [text, {"id": 1, "stop": 0}, {"id": 2, "stop": 0}]})
+    time.sleep(1.5)
+    send(s, {"psave": 14, "n": "Greeting", "ib": True, "sb": True})
+    time.sleep(2.5)
+    print("saved 14 Greeting")
+
+    # 14's duration is only a cap: the usermod moves on once the text has scrolled through.
     send(s, {"psave": 10, "n": "Auto", "o": True, "on": True, "bootps": 10,
-             "playlist": {"ps": [11, 12, 13], "dur": [50, 50, 50], "transition": [0, 0, 0],
+             "playlist": {"ps": [11, 12, 13, 14], "dur": [50, 50, 50, 150], "transition": [0, 0, 0, 0],
                           "repeat": 0, "end": 0, "r": False}})
     time.sleep(2.5)
     print("saved 10 Auto (playlist), boot preset 10")

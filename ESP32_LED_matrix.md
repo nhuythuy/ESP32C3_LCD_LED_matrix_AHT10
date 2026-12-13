@@ -1,36 +1,81 @@
 # ESP32_LED_matrix
 
-WLED v16.0.1 on a classic ESP32 DevKit (ESP32-D0WDQ6, 4 MB) driving three stacked 8×8
-WS2812B panels (8 wide × 24 tall). Controlled from the WLED app on a phone.
+WLED v16.0.1 on a classic ESP32 DevKit (ESP32-D0WDQ6, 4 MB) driving three 8×8 WS2812B
+panels side by side (24 wide × 8 tall). Controlled from the WLED app on a phone.
 
 The rest of this repository is upstream WLED (`upstream` = github.com/wled/WLED). Local
-changes are this file, `platformio_override.ini`, `usermods/presence_indicator/` and
-`tools/matrix/`.
+changes are this file, `platformio_override.ini`, `usermods/presence_indicator/`,
+`usermods/season_greeting/` and `tools/matrix/`.
 
 ## What it shows
 
-- **Auto** (preset 10, the boot preset): a playlist cycling every 5 s through
-  - **Date**: DD / MM / YY, one pair per panel, amber;
-  - **Time**: HH / MM / SS, green;
-  - **Animation**: one of 8 non-audio 2D effects (IDs 176–183) with a random palette,
-    re-rolled each round.
-- **Presence marker**: the bottom row of every panel lights (dim white) while the radar
-  sensor detects someone. It is an overlay, so it shows on top of anything and never
-  touches presets or the playlist.
+- **Auto** (preset 10, the boot preset): a playlist cycling through
+  - **Date** (5 s): DD | MM | YY, one pair per panel, amber;
+  - **Time** (5 s): HH | MM | SS, green;
+  - **Animation** (5 s): one of 8 non-audio 2D effects (IDs 176–183) with a random
+    palette, re-rolled each round;
+  - **Greeting** (~10 s): one line scrolling across all three panels in the 8 px font,
+    the letters fading from one colour at the top to another at the bottom. The page
+    ends when the text has scrolled through once (15 s cap).
+- **Presence marker**: the bottom row of the panels lights (dim white) while the radar
+  sensor detects someone. It is an overlay, so it shows on top of anything (on the
+  greeting it covers the tails of g, j, p, y) and never touches presets or the playlist.
 
-Time comes from NTP, time zone CET/CEST.
+Time comes from NTP, time zone CET/CEST. Until the clock has the correct time (just after
+boot, or without internet) the Date and Time pages are skipped, and the greeting is a
+plain "God Jul".
+
+### The greeting calendar
+
+First match wins (`usermods/season_greeting/greeting_calendar.h`):
+
+| Dates | Text | Colours (top → bottom) |
+|-------|------|------------------------|
+| no correct time | God Jul | white → red |
+| 26–31 Dec | Happy new year | white → gold |
+| 1 Nov – 25 Dec | God Jul 2026 | white → red |
+| January | Happy new year 2027 | white → gold |
+| Palm Sunday – Easter Monday | Happy Easter 2027! | yellow → orange |
+| 17 May | Gratulerer med dagen! | red → blue |
+| 25–31 Oct | Happy Halloween! | orange → purple |
+| February | God vinter 2027! | white → ice blue |
+| March – May | Happy spring 2027! | yellow → green |
+| June – August | God sommer 2027! | yellow → orange-red |
+| September – October | Happy autumn 2027! | amber → red |
+
+The year comes from the clock. The fonts are ASCII only, hence English where the
+Norwegian word needs å or ø. Check the rules on the PC after changing them:
+
+```bash
+cd usermods/season_greeting
+g++ -std=c++17 -Wall -o /tmp/greeting_test test_calendar.cpp && /tmp/greeting_test
+```
+
+Preview another date on the panels (not saved; a reboot clears it):
+
+```bash
+cd tools/matrix
+python3 wled_serial.py '{"Greeting":{"date":"0517"}}'   # as on 17 May
+python3 wled_serial.py '{"Greeting":{"notime":true}}'   # as without internet
+python3 wled_serial.py '{"Greeting":{"date":"","notime":false}}'   # back to today
+```
+
+The scroll can't be timed to exactly 10 s. The text only moves on a frame (~23 ms), so each
+pixel lasts a whole number of frames, and the usermod picks the count that comes closest:
+every greeting above takes 8.8–11.4 s. The Info page shows the last pass, e.g.
+`God Jul 2026 | pass 10.7 s, page 10.7 s, 5 frames/px`.
 
 ## Hardware and pins
 
 | GPIO | Use |
 |------|-----|
-| 13 | WS2812B data in, panel 0 (top) → 1 → 2 |
+| 13 | WS2812B data in, panel 0 (left) → 1 → 2 |
 | 27 | Radar presence sensor OUT (3.3 V high = present). Wire it **directly**: a divider drops the high level below the ESP32's 2.5 V threshold and the input flickers. |
 | 12 | Button to restore the Auto cycle (button #1, wired to GND). **Strapping pin**: never pull it to 3.3 V, or the board won't boot while it's held. |
 | 0 | BOOT button = WLED button #0. Hold 5 s opens the WiFi AP, hold 10 s **factory-resets** WLED. |
 | 14, 15, 32 | Kept free: the audioreactive usermod claims them (I2S mic SCK/WS/SD) at boot, even while disabled. |
 
-All panels: 1st LED bottom-left, vertical columns, not serpentine. Y offsets 0 / 8 / 16.
+All panels: 1st LED bottom-left, vertical columns, not serpentine. X offsets 0 / 8 / 16.
 
 ### Power
 
@@ -65,12 +110,17 @@ Those only apply after a full flash erase; the settings below then have to be ma
   - Maximum PSU Current 450 mA.
   - mA/LED 55.
   - Button #1: GPIO 12, type Pushbutton, internal pull-up on.
-- **2D Configuration**: 3 panels, each 8×8, Bottom + Left, Vertical, no serpentine, X 0,
-  Y 0 / 8 / 16.
+- **2D Configuration**: 3 panels, each 8×8, Bottom + Left, Vertical, no serpentine,
+  X 0 / 8 / 16, Y 0.
+  - The first build stacked the panels (X 0, Y 0 / 8 / 16). With that setting the date and
+    time still read correctly side by side, because each panel only draws its own two
+    digits, but anything spanning panels (the greeting, the animations) breaks.
 - **Time & Macros**:
   - NTP on, time zone CET/CEST.
   - Button 1 short / long / double press → preset "Auto".
 - **Usermods → Presence**: enabled, pin 27.
+- **Usermods → Greeting**: enabled, greeting-preset 14, date-preset 11, time-preset 12
+  (the defaults).
 
 ## Recreating the presets
 
@@ -81,6 +131,9 @@ board, make the settings above, then run:
 cd tools/matrix && python3 setup_presets.py
 ```
 
+It reads the matrix size from the board and lays the pages out along its long side.
+
 `tools/matrix/wled_serial.py` sends any WLED JSON state command over USB serial. It holds
 DTR and RTS high, so opening the port doesn't reset the board. That is handy when the PC
-isn't on the board's WiFi.
+isn't on the board's WiFi. Don't poll it more than every few seconds while watching the
+panels: each status reply holds WLED's loop up for ~170 ms and visibly slows the effects.
