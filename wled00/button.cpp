@@ -325,10 +325,15 @@ void handleButton()
       buttons[b].waitTime = 0;
 
       if (b == 0 && dur > WLED_LONG_AP) { // long press on button 0 (when released)
+        #ifndef WLED_DISABLE_BUTTON_FACTORY_RESET
         if (dur > WLED_LONG_FACTORY_RESET) { // factory reset if pressed > 10 seconds
           WLED_FS.format();
           doReboot = true;
-        } else {
+        } else
+        #endif
+        {
+          // with WLED_DISABLE_BUTTON_FACTORY_RESET a hold of any length past 5 s only opens
+          // the AP; factory reset stays available in Settings -> Security & Updates
           WLED::instance().initAP(true);
         }
       } else if (!buttons[b].longPressed) { //short press

@@ -1,22 +1,40 @@
 // Auto return
 //
-// Brings the panels back to the clock loop -- preset 10 "Auto": date -> time -> animation
-// -> greeting -- 10 minutes after someone left it from the app. Every change restarts the
-// wait, so someone still trying effects isn't interrupted.
+// Brings the panels back to the clock loop -- preset 10 "Auto": date -> time -> weather ->
+// animation -> greeting -- after someone has left it from the app:
+//   - automatically, 10 minutes after the last change made away from the loop. Every
+//     change restarts the wait, so someone still trying effects isn't interrupted;
+//   - at once, on a short press of the button on GPIO12, which also ends night mode.
+//
+// Night mode: holding the button for 1 s dims everything to `night-bri` (default 40, about
+// a sixth of the light at the loop's 90 -- WLED brightness is gamma-corrected). Every page
+// of the loop sets its own brightness, so instead of setting it once the mod puts the
+// night brightness back on every state change (in onStateChange, which WLED calls before it
+// applies the brightness, so no bright frame slips through). It lasts until the next short
+// press, or a reboot. Switching off and on from the app keeps it.
 //
 // "Away" means the Auto playlist isn't running: an effect or another preset was picked
 // (picking an effect stops a playlist in WLED). The timer holds while the panels are
 // switched off -- off stays off, and switching back on starts the 10 minutes -- and while
 // a realtime stream (DDP, E1.31, ...) drives them.
 //
-// The button that returns to the loop *at once* is not handled here: it is WLED's own
-// button #1 on GPIO12 (LED Preferences), with its short / long / double press set to the
-// "Auto" preset (Time & Macros). Without those presets a short press on button #1 picks the
-// next effect instead, which leaves the loop.
+// The button is read here rather than set up as a WLED button, on purpose. WLED hard-wires
+// its button #0: hold 5 s opens the WiFi AP, hold 10 s *erases all settings*. GPIO12 once
+// sat in that slot, and a long press factory-reset the board. Here a press of any length
+// is safe. Leave GPIO12 out of LED Preferences -> Buttons; if a WLED button takes the pin,
+// the Info page says "GPIO12 taken by: Button".
 //
-// Settings (Config -> Usermods -> AutoReturn): enabled, preset, minutes. Status on the
-// Info page. JSON state, for testing (not saved, cleared on reboot):
-//   {"AutoReturn":{"test-s":30}}   return after 30 s instead of the minutes (0 = off)
+// Wiring: GPIO12 -> button -> GND, internal pull-up. GPIO12 is a strapping pin (MTDI: high
+// at reset selects 1.8 V flash and the board won't boot), so never wire it to 3.3 V. The
+// pull-up is only switched on after boot, and a reset puts the pin back to its pull-down.
+//
+// Settings (Config -> Usermods -> AutoReturn): enabled, preset, minutes, pin (-1 = no
+// button), night-bri. Status, night mode, and the presses seen, on the Info page.
+// JSON state:
+//   {"AutoReturn":{"pin":12}}      move the button (-1 = none); saved
+//   {"AutoReturn":{"night":true}}  night mode on / off, as a long / short press would
+//   {"AutoReturn":{"test-s":30}}   return after 30 s instead of the minutes (0 = off); for
+//                                  testing, not saved, cleared on reboot
 
 #include "wled.h"
 
@@ -26,10 +44,28 @@ class AutoReturn : public Usermod {
     static const char _enabled[];
     static const char _preset[];
     static const char _minutes[];
+    static const char _pin[];
+    static const char _nightBri[];
 
-    bool     enabled = true;
-    uint8_t  preset  = 10;   // the loop: the "Auto" playlist
-    uint16_t minutes = 10;
+    static constexpr uint32_t DEBOUNCE_MS = 50;    // a level must hold this long to count
+    static constexpr uint32_t LONG_MS     = 1000;  // held this long: night mode instead
+
+    bool     enabled  = true;
+    uint8_t  preset   = 10;   // the loop: the "Auto" playlist
+    uint16_t minutes  = 10;
+    int8_t   pin      = 12;
+    uint8_t  nightBri = 40;
+    bool     night    = false;
+    bool     pinOk    = false;
+    bool     initDone = false;
+
+    bool     rawLast  = HIGH;   // button: released = HIGH (pull-up)
+    uint32_t rawSince = 0;
+    bool     pressed  = false;  // debounced
+    uint32_t pressedAt = 0;
+    bool     longDone = false;  // this press already acted as a long press
+    uint16_t presses  = 0;      // short
+    uint16_t holds    = 0;      // long: night mode
 
     uint32_t lastChange = 0;  // millis() of the last state change (or of holding the timer)
     uint16_t testS      = 0;  // test override of the wait, in seconds
@@ -39,12 +75,68 @@ class AutoReturn : public Usermod {
     bool inLoop() const     { return currentPlaylist == preset; }
     bool holding() const    { return inLoop() || bri == 0 || realtimeMode != REALTIME_MODE_INACTIVE; }
 
+    void goBack() {
+      night = false;                                 // the loop's pages bring brightness 90 back
+      applyPreset(preset, CALL_MODE_BUTTON_PRESET);  // applied from WLED's own loop, shortly
+      lastChange = millis();
+    }
+
+    void nightMode() {
+      night = true;
+      bri   = nightBri;  // also switches the panels on if they were off
+      stateUpdated(CALL_MODE_BUTTON);
+    }
+
+    void attachPin() {
+      pinOk = false;
+      if (!enabled || pin < 0) return;
+      if (!PinManager::allocatePin(pin, false, PinOwner::UM_Unspecified)) return;
+      pinMode(pin, INPUT_PULLUP);
+      pinOk    = true;
+      rawLast  = digitalRead(pin);
+      pressed  = rawLast == LOW;  // held at boot: not a press...
+      longDone = pressed;         // ...short or long
+      rawSince = millis();
+    }
+
+    void detachPin() {
+      if (pinOk) PinManager::deallocatePin(pin, PinOwner::UM_Unspecified);
+      pinOk = false;
+    }
+
   public:
-    void setup() override { lastChange = millis(); }
+    void setup() override {
+      attachPin();
+      lastChange = millis();
+      initDone   = true;
+    }
 
     void loop() override {
       if (!enabled || !preset) return;
       const uint32_t now = millis();
+
+      if (pinOk) {
+        const bool raw = digitalRead(pin);
+        if (raw != rawLast) {
+          rawLast  = raw;
+          rawSince = now;
+        } else if (now - rawSince >= DEBOUNCE_MS && (raw == LOW) != pressed) {
+          pressed = raw == LOW;
+          if (pressed) {
+            pressedAt = now;
+            longDone  = false;
+          } else if (!longDone) {  // released before LONG_MS: a short press
+            presses++;
+            goBack();
+          }
+        }
+        if (pressed && !longDone && now - pressedAt >= LONG_MS) {  // act while still held
+          longDone = true;
+          holds++;
+          nightMode();
+        }
+      }
+
       if (holding()) {
         lastChange = now;
       } else if (now - lastChange >= waitMs()) {
@@ -55,7 +147,11 @@ class AutoReturn : public Usermod {
     }
 
     // Any change to the state -- from the app, a preset, the playlist -- restarts the wait.
-    void onStateChange(uint8_t mode) override { lastChange = millis(); }
+    // In night mode, it also gets the night brightness back (but leaves "off" alone).
+    void onStateChange(uint8_t mode) override {
+      lastChange = millis();
+      if (night && bri && bri != nightBri) bri = nightBri;
+    }
 
     void addToJsonInfo(JsonObject& root) override {
       JsonObject user = root["u"];
@@ -64,26 +160,53 @@ class AutoReturn : public Usermod {
       if (!enabled) { info.add(F("disabled")); return; }
 
       String s;
-      if (inLoop())                                     s = F("in the loop");
-      else if (bri == 0)                                s = F("off: waits until switched on");
-      else if (realtimeMode != REALTIME_MODE_INACTIVE)  s = F("realtime stream: waits");
+      if (night) { s = F("night mode (bri "); s += nightBri; s += F("), "); }
+      if (inLoop())                                     s += F("in the loop");
+      else if (bri == 0)                                s += F("off: waits until switched on");
+      else if (realtimeMode != REALTIME_MODE_INACTIVE)  s += F("realtime stream: waits");
       else {
         const uint32_t idle = millis() - lastChange;
         const uint32_t left = idle < waitMs() ? waitMs() - idle : 0;
-        s = F("back to the loop in ");
+        s += F("back to the loop in ");
         if (left >= 60000) { s += (left + 59999) / 60000; s += F(" min"); }
         else               { s += (left + 999) / 1000;    s += F(" s"); }
       }
       if (testS)   { s += F(" (test: "); s += testS; s += F(" s)"); }
       if (returns) { s += F(", returned "); s += returns; s += F("x"); }
       info.add(s);
+
+      JsonArray btn = user.createNestedArray(F("Loop button"));
+      if (pin < 0) btn.add(F("none"));
+      else {
+        String b = F("GPIO");
+        b += pin;
+        if (!pinOk) { b += F(" taken by: "); b += PinManager::getPinOwnerName(pin); }
+        else {
+          b += F(", short "); b += presses; b += F("x, long (night) "); b += holds; b += F("x");
+          if (pressed) b += F(" (held now)");
+        }
+        btn.add(b);
+      }
     }
 
     void readFromJsonState(JsonObject& root) override {
       JsonObject cmd = root[FPSTR(_name)];
-      if (cmd.isNull() || cmd["test-s"].isNull()) return;
-      testS      = cmd["test-s"];
-      lastChange = millis();
+      if (cmd.isNull()) return;
+      if (!cmd["night"].isNull()) {
+        if (cmd["night"].as<bool>()) nightMode();
+        else                         goBack();
+      }
+      if (!cmd["test-s"].isNull()) {
+        testS      = cmd["test-s"];
+        lastChange = millis();
+      }
+      int8_t newPin = pin;
+      if (getJsonValue(cmd[FPSTR(_pin)], newPin) && newPin != pin) {
+        detachPin();
+        pin = newPin;
+        attachPin();
+        configNeedsWrite = true;  // persist to cfg.json
+      }
     }
 
     void addToConfig(JsonObject& root) override {
@@ -91,15 +214,31 @@ class AutoReturn : public Usermod {
       top[FPSTR(_enabled)] = enabled;
       top[FPSTR(_preset)]  = preset;
       top[FPSTR(_minutes)] = minutes;
+      top[FPSTR(_pin)]      = pin;
+      top[FPSTR(_nightBri)] = nightBri;
     }
 
     bool readFromConfig(JsonObject& root) override {
       JsonObject top = root[FPSTR(_name)];
       if (top.isNull()) return false;  // not in cfg.json yet: WLED saves the defaults
-      bool complete = getJsonValue(top[FPSTR(_enabled)], enabled);
+      bool   newEnabled = enabled;
+      int8_t newPin     = pin;
+      bool complete = getJsonValue(top[FPSTR(_enabled)], newEnabled);
       complete &= getJsonValue(top[FPSTR(_preset)], preset);
       complete &= getJsonValue(top[FPSTR(_minutes)], minutes);
+      complete &= getJsonValue(top[FPSTR(_pin)], newPin);
+      complete &= getJsonValue(top[FPSTR(_nightBri)], nightBri);
+      if (nightBri < 1) nightBri = 1;
       if (minutes < 1) minutes = 1;
+      if (initDone && (newEnabled != enabled || newPin != pin)) {
+        detachPin();
+        enabled = newEnabled;
+        pin     = newPin;
+        attachPin();
+      } else {
+        enabled = newEnabled;
+        pin     = newPin;
+      }
       return complete;
     }
 };
@@ -108,6 +247,8 @@ const char AutoReturn::_name[]    PROGMEM = "AutoReturn";
 const char AutoReturn::_enabled[] PROGMEM = "enabled";
 const char AutoReturn::_preset[]  PROGMEM = "preset";
 const char AutoReturn::_minutes[] PROGMEM = "minutes";
+const char AutoReturn::_pin[]     PROGMEM = "pin";
+const char AutoReturn::_nightBri[] PROGMEM = "night-bri";
 
 static AutoReturn auto_return;
 REGISTER_USERMOD(auto_return);

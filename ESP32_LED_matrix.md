@@ -5,7 +5,9 @@ panels side by side (24 wide × 8 tall). Controlled from the WLED app on a phone
 
 The rest of this repository is upstream WLED (`upstream` = github.com/wled/WLED). Local
 changes are this file, `platformio_override.ini`, the usermods `presence_indicator`,
-`season_greeting`, `weather_page` and `auto_return` (in `usermods/`), and `tools/matrix/`.
+`season_greeting`, `weather_page`, `auto_return` and `wifi_keeper` (in `usermods/`),
+`tools/matrix/`, and one patch to WLED itself: `wled00/button.cpp`, behind
+`WLED_DISABLE_BUTTON_FACTORY_RESET` (see Hardware and pins).
 
 ## What it shows
 
@@ -24,8 +26,11 @@ changes are this file, `platformio_override.ini`, the usermods `presence_indicat
     ends when the text has scrolled through once (15 s cap).
 - **Back to Auto**: when someone picks an effect or another preset in the app, the
   panels go back to the Auto cycle 10 minutes after the last change (every change
-  restarts the 10 minutes), or at once on the GPIO12 button. Panels switched off stay
-  off; switching them on starts the 10 minutes.
+  restarts the 10 minutes). Panels switched off stay off; switching them on starts the
+  10 minutes.
+- **The GPIO12 button**: a short press goes back to the Auto cycle at normal brightness,
+  at once. Holding it 1 s dims everything to **night mode**, which stays until the next
+  short press (a reboot also ends it).
 - **Presence marker**: the bottom row of the panels lights (dim white) while the radar
   sensor detects someone. It is an overlay, so it shows on top of anything (on the
   greeting it covers the tails of g, j, p, y) and never touches presets or the playlist.
@@ -34,6 +39,21 @@ Time comes from NTP, time zone CET/CEST. Until the clock has the correct time (j
 boot, or without internet) the Date and Time pages are skipped, and the greeting is a
 plain "God Jul". The Weather page is skipped while there is no weather (no internet yet,
 or nothing new for 3 hours).
+
+### WiFi networks
+
+Add networks in Config → WiFi Setup (up to 3; the board joins the strongest it can see,
+preferring the first unless another is 10 dB stronger). The `wifi_keeper` usermod keeps a
+copy of them (names and passwords) in the ESP32's NVS flash, which a file-system wipe
+doesn't touch, and puts them back at boot if WLED's list is ever empty: after a factory
+reset the board rejoins WiFi by itself. Removing a network in the app removes it from the
+copy too. To drop the copy itself:
+
+```bash
+python3 tools/matrix/wled_serial.py '{"WiFiKeeper":{"forget":true}}'
+```
+
+Only a full flash erase (`esptool erase_flash`) clears it for good.
 
 ### Weather
 
@@ -100,8 +120,8 @@ every greeting above takes 8.8–11.4 s. The Info page shows the last pass, e.g.
 |------|-----|
 | 13 | WS2812B data in, panel 0 (left) → 1 → 2 |
 | 27 | Radar presence sensor OUT (3.3 V high = present). Wire it **directly**: a divider drops the high level below the ESP32's 2.5 V threshold and the input flickers. |
-| 12 | Button to go back to the Auto cycle: WLED button #1, wired to GND. **Strapping pin**: never pull it to 3.3 V, or the board won't boot while it's held. |
-| 0 | BOOT button = WLED button #0. Hold 5 s opens the WiFi AP, hold 10 s **factory-resets** WLED. |
+| 12 | Button to go back to the Auto cycle, wired to GND. Read by the `auto_return` usermod, **not** set up as a WLED button: leave it out of LED Preferences → Buttons. **Strapping pin**: never pull it to 3.3 V, or the board won't boot while it's held. |
+| 0 | BOOT button = WLED button #0. Hold 5 s or longer opens the WiFi AP. Stock WLED **factory-resets** on a 10 s hold; this build doesn't (`WLED_DISABLE_BUTTON_FACTORY_RESET`): on 14 Dec the GPIO12 button sat in slot #0 and holding it erased every setting and preset. A deliberate factory reset is still in Settings → Security & Updates. |
 | 14, 15, 32 | Kept free: the audioreactive usermod claims them (I2S mic SCK/WS/SD) at boot, even while disabled. |
 
 All panels: 1st LED bottom-left, vertical columns, not serpentine. X offsets 0 / 8 / 16.
@@ -138,7 +158,7 @@ Those only apply after a full flash erase; the settings below then have to be ma
   - Length 192.
   - Maximum PSU Current 450 mA.
   - mA/LED 55.
-  - Button #1: GPIO 12, type Pushbutton, internal pull-up on.
+  - Buttons: only #0, GPIO 0 (the BOOT button, WLED's default). Not GPIO12.
 - **2D Configuration**: 3 panels, each 8×8, Bottom + Left, Vertical, no serpentine,
   X 0 / 8 / 16, Y 0.
   - The first build stacked the panels (X 0, Y 0 / 8 / 16). With that setting the date and
@@ -146,7 +166,6 @@ Those only apply after a full flash erase; the settings below then have to be ma
     digits, but anything spanning panels (the greeting, the animations) breaks.
 - **Time & Macros**:
   - NTP on, time zone CET/CEST.
-  - Button 1 short / long / double press → preset "Auto".
 - **Usermods → Presence**: enabled, pin 27.
 - **Usermods → AutoReturn**: enabled, preset 10, minutes 10 (the defaults).
 - **Usermods → Weather**: enabled, preset 15, lat/lon 0 = WLED's location or Trondheim
