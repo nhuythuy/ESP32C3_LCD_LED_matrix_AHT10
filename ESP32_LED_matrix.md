@@ -116,6 +116,8 @@ every greeting above takes 8.8–11.4 s. The Info page shows the last pass, e.g.
 
 ## Hardware and pins
 
+A one-page manual of the pins and buttons is in [PINS_AND_BUTTONS.md](PINS_AND_BUTTONS.md).
+
 | GPIO | Use |
 |------|-----|
 | 13 | WS2812B data in, panel 0 (left) → 1 → 2 |
