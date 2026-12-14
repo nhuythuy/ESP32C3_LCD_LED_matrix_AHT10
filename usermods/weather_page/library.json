@@ -1,0 +1,4 @@
+{
+  "name": "weather_page",
+  "build": { "libArchive": false }
+}

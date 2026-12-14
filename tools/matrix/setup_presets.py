@@ -1,13 +1,17 @@
 """Recreate the clock presets on the board over USB serial (see ../../ESP32_LED_matrix.md).
 
-   11 Date       DD | MM | YY, two digits per panel, amber (can't be mistaken for the time)
-   12 Time       HH | MM | SS, green
+   11 Date       DD | MM | YY, two digits per panel: amber | magenta | cyan
+   12 Time       HH | MM | SS: green | blue | yellow
+                 Each field its own colour, so they read apart; each page leads with its own
+                 (amber vs green), so the date can't be mistaken for the time.
    13 Animation  stored as a raw API call, so the random effect (one of 8 non-audio 2D
                  effects, IDs 176-183) and palette (6-59) are re-rolled every time
    14 Greeting   one line of scrolling text across all three panels, 8 px font; text,
                  colours and scroll speed are set live by the season_greeting usermod
-   10 Auto       playlist 11 -> 12 -> 13 (5 s each) -> 14 (one full scroll, ~10 s; 15 s
-                 cap), forever; made the boot preset
+   15 Weather    a black canvas: the weather_page usermod draws the next hour's icon and
+                 the temperature now on top of it
+   10 Auto       playlist 11 -> 12 -> 15 -> 13 (5 s each) -> 14 (one full scroll, ~10 s;
+                 15 s cap), forever; made the boot preset
 
 The panels are 8x8 and laid out along the matrix's long side, read from the board: side
 by side (24x8, the current build) or stacked (8x24, the first build).
@@ -22,7 +26,8 @@ import time
 
 from wled_serial import open_port, send, summary
 
-GREEN, AMBER = [0, 255, 0], [255, 110, 0]
+DATE_COLORS = [[255, 110, 0], [255, 0, 180], [0, 180, 255]]   # day, month, year
+TIME_COLORS = [[0, 255, 0], [0, 90, 255], [255, 200, 0]]     # hour, minute, second
 BRIGHTNESS = 90  # keeps the busiest digits (08:08:08) under the 450 mA limit
 
 
@@ -43,9 +48,9 @@ def panels(w, h):
     return [area(8 * k, 0, 8, 8) if w > h else area(0, 8 * k, 8, 8) for k in range(3)]
 
 
-def text_preset(s, pid, name, tokens, col, boxes):
+def text_preset(s, pid, name, tokens, cols, boxes):
     send(s, {"on": True, "bri": BRIGHTNESS, "transition": 0,
-             "seg": [text_seg(k, boxes[k], tokens[k], col) for k in range(3)]})
+             "seg": [text_seg(k, boxes[k], tokens[k], cols[k]) for k in range(3)]})
     time.sleep(1.5)
     send(s, {"psave": pid, "n": name, "ib": True, "sb": True})
     time.sleep(2.5)  # state presets are saved asynchronously
@@ -59,8 +64,8 @@ def main():
     print(f"matrix {w}x{h}:", "panels side by side" if w > h else "panels stacked")
     boxes, whole = panels(w, h), area(0, 0, w, h)
 
-    text_preset(s, 11, "Date", ["#DD0", "#MO0", "#YY"], AMBER, boxes)
-    text_preset(s, 12, "Time", ["#HH0", "#MM0", "#SS0"], GREEN, boxes)
+    text_preset(s, 11, "Date", ["#DD0", "#MO0", "#YY"], DATE_COLORS, boxes)
+    text_preset(s, 12, "Time", ["#HH0", "#MM0", "#SS0"], TIME_COLORS, boxes)
 
     send(s, {"psave": 13, "n": "Animation", "o": True, "on": True, "bri": BRIGHTNESS, "transition": 0,
              "seg": [dict(whole, id=0, grp=1, spc=0, of=0, on=True, bri=255, frz=False,
@@ -81,12 +86,26 @@ def main():
     time.sleep(2.5)
     print("saved 14 Greeting")
 
+    # Weather page: one black Solid segment over the whole matrix, for the usermod to draw on.
+    send(s, {"on": True, "bri": BRIGHTNESS, "transition": 0,
+             "seg": [dict(whole, id=0, grp=1, spc=0, of=0, on=True, bri=255, frz=False, fx=0, pal=0,
+                          col=[[0, 0, 0], [0, 0, 0], [0, 0, 0]], n="Weather"),
+                     {"id": 1, "stop": 0}, {"id": 2, "stop": 0}]})
+    time.sleep(1.5)
+    send(s, {"psave": 15, "n": "Weather", "ib": True, "sb": True})
+    time.sleep(2.5)
+    print("saved 15 Weather")
+
     # 14's duration is only a cap: the usermod moves on once the text has scrolled through.
     send(s, {"psave": 10, "n": "Auto", "o": True, "on": True, "bootps": 10,
-             "playlist": {"ps": [11, 12, 13, 14], "dur": [50, 50, 50, 150], "transition": [0, 0, 0, 0],
-                          "repeat": 0, "end": 0, "r": False}})
+             "playlist": {"ps": [11, 12, 15, 13, 14], "dur": [50, 50, 50, 50, 150],
+                          "transition": [0, 0, 0, 0, 0], "repeat": 0, "end": 0, "r": False}})
     time.sleep(2.5)
     print("saved 10 Auto (playlist), boot preset 10")
+    # Start it as preset 10: saving runs the playlist too, but as an unnamed one (id 0), which
+    # the auto_return usermod would count as having left the loop.
+    send(s, {"ps": 10})
+    time.sleep(1)
 
     for _ in range(8):  # watch it cycle
         reply = send(s, '{"v":true}')
