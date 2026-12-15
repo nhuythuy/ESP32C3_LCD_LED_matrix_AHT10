@@ -5,7 +5,8 @@ panels side by side (24 wide × 8 tall). Controlled from the WLED app on a phone
 
 The rest of this repository is upstream WLED (`upstream` = github.com/wled/WLED). Local
 changes are this file, `platformio_override.ini`, the usermods `presence_indicator`,
-`season_greeting`, `weather_page`, `auto_return` and `wifi_keeper` (in `usermods/`),
+`season_greeting`, `weather_page`, `indoor_page`, `auto_return` and `wifi_keeper` (in
+`usermods/`),
 `tools/matrix/`, and one patch to WLED itself: `wled00/button.cpp`, behind
 `WLED_DISABLE_BUTTON_FACTORY_RESET` (see Hardware and pins).
 
@@ -19,6 +20,9 @@ changes are this file, `platformio_override.ini`, the usermods `presence_indicat
     moon, partly cloudy, cloud, fog, falling rain or snow, thunder); on the right two
     the temperature now, e.g. `-5°`, ice blue below 0, white, yellow from 10, orange
     from 20;
+  - **Indoor** (6 s, *not in the loop until the DHT22 is wired*, see Indoor sensor):
+    a house and the room temperature for 3 s, then a drop and the humidity, green when
+    comfortable (19–23 °C, 30–60 %), blue when cold or damp, orange when warm or dry;
   - **Animation** (5 s): one of 8 non-audio 2D effects (IDs 176–183) with a random
     palette, re-rolled each round;
   - **Greeting** (~10 s): one line scrolling across all three panels in the 8 px font,
@@ -38,7 +42,8 @@ changes are this file, `platformio_override.ini`, the usermods `presence_indicat
 Time comes from NTP, time zone CET/CEST. Until the clock has the correct time (just after
 boot, or without internet) the Date and Time pages are skipped, and the greeting is a
 plain "God Jul". The Weather page is skipped while there is no weather (no internet yet,
-or nothing new for 3 hours).
+or nothing new for 3 hours), and the Indoor page while the sensor doesn't answer (none
+fitted, or no good reading for 3 minutes).
 
 ### WiFi networks
 
@@ -73,6 +78,28 @@ python3 wled_serial.py '{"Weather":{"lat":63.43,"lon":10.40}}' # set the locatio
 Codes are WMO weather codes as Open-Meteo uses them; `"day":0` previews the night icons.
 The pixel art is text in `usermods/weather_page/weather_art.h`; after editing it, check it
 with `python3 usermods/weather_page/preview_art.py`.
+
+### Indoor sensor
+
+A DHT22 / AM2302 on GPIO26, read by the `indoor_page` usermod every 30 s. Its readings
+show in the app's Info page under **Indoor**, along with "no sensor answering on GPIO26"
+until one is connected. WLED's own `DHT` usermod isn't used: it doesn't reserve its pin,
+gives up for good after 10 minutes without a reading (so a sensor plugged in later goes
+unseen until a reboot), and keeps its values to itself.
+
+The page is built but **not in the Auto loop** yet. Once the sensor is wired and Info
+shows a reading, set `INDOOR_IN_LOOP = True` in `tools/matrix/setup_presets.py` and run
+it again: the page then follows Weather, indoors right after outdoors.
+
+```bash
+cd tools/matrix
+python3 wled_serial.py '{"ps":16}'                          # show the page by hand
+python3 wled_serial.py '{"Indoor":{"temp":21.5,"hum":38}}'  # preview without a sensor
+python3 wled_serial.py '{"Indoor":{"preview":false}}'       # back to the sensor
+```
+
+The icons and the percent sign are in `usermods/indoor_page/indoor_art.h` (digits are the
+weather page's); check them with `python3 usermods/indoor_page/preview_art.py`.
 
 ### The greeting calendar
 
@@ -125,6 +152,7 @@ A one-page manual of the pins and buttons is in [PINS_AND_BUTTONS.md](PINS_AND_B
 | 12 | Button to go back to the Auto cycle, wired to GND. Read by the `auto_return` usermod, **not** set up as a WLED button: leave it out of LED Preferences → Buttons. **Strapping pin**: never pull it to 3.3 V, or the board won't boot while it's held. |
 | 0 | BOOT button = WLED button #0. Hold 5 s or longer opens the WiFi AP. Stock WLED **factory-resets** on a 10 s hold; this build doesn't (`WLED_DISABLE_BUTTON_FACTORY_RESET`): on 14 Dec the GPIO12 button sat in slot #0 and holding it erased every setting and preset. A deliberate factory reset is still in Settings → Security & Updates. |
 | 14, 15, 32 | Kept free: the audioreactive usermod claims them (I2S mic SCK/WS/SD) at boot, even while disabled. |
+| 26 | DHT22 / AM2302 data (`indoor_page` usermod). Power the sensor from **3V3**, not 5 V: its pull-up resistor ties the data line to its own supply. A bare 4-leg sensor needs 10 kΩ from data to VCC; the modules have it. |
 
 All panels: 1st LED bottom-left, vertical columns, not serpentine. X offsets 0 / 8 / 16.
 
@@ -172,6 +200,7 @@ Those only apply after a full flash erase; the settings below then have to be ma
 - **Usermods → AutoReturn**: enabled, preset 10, minutes 10 (the defaults).
 - **Usermods → Weather**: enabled, preset 15, lat/lon 0 = WLED's location or Trondheim
   (the defaults).
+- **Usermods → Indoor**: enabled, pin 26, preset 16 (the defaults).
 - **Usermods → Greeting**: enabled, greeting-preset 14, date-preset 11, time-preset 12
   (the defaults).
 

@@ -10,8 +10,11 @@
                  colours and scroll speed are set live by the season_greeting usermod
    15 Weather    a black canvas: the weather_page usermod draws the next hour's icon and
                  the temperature now on top of it
+   16 Indoor     a black canvas for the indoor_page usermod: room temperature, then humidity,
+                 from the DHT22 on GPIO26
    10 Auto       playlist 11 -> 12 -> 15 -> 13 (5 s each) -> 14 (one full scroll, ~10 s;
-                 15 s cap), forever; made the boot preset
+                 15 s cap), forever; made the boot preset. With INDOOR_IN_LOOP, 16 (6 s)
+                 follows 15: indoors right after outdoors.
 
 The panels are 8x8 and laid out along the matrix's long side, read from the board: side
 by side (24x8, the current build) or stacked (8x24, the first build).
@@ -29,6 +32,9 @@ from wled_serial import open_port, send, summary
 DATE_COLORS = [[255, 110, 0], [255, 0, 180], [0, 180, 255]]   # day, month, year
 TIME_COLORS = [[0, 255, 0], [0, 90, 255], [255, 200, 0]]     # hour, minute, second
 BRIGHTNESS = 90  # keeps the busiest digits (08:08:08) under the 450 mA limit
+# Put the Indoor page in the loop. Off until the DHT22 is wired: preset 16 is still saved,
+# so it can be tried by hand ({"ps":16}). The page also skips itself while no sensor answers.
+INDOOR_IN_LOOP = False
 
 
 def area(x, y, w, h):
@@ -86,22 +92,29 @@ def main():
     time.sleep(2.5)
     print("saved 14 Greeting")
 
-    # Weather page: one black Solid segment over the whole matrix, for the usermod to draw on.
-    send(s, {"on": True, "bri": BRIGHTNESS, "transition": 0,
-             "seg": [dict(whole, id=0, grp=1, spc=0, of=0, on=True, bri=255, frz=False, fx=0, pal=0,
-                          col=[[0, 0, 0], [0, 0, 0], [0, 0, 0]], n="Weather"),
-                     {"id": 1, "stop": 0}, {"id": 2, "stop": 0}]})
-    time.sleep(1.5)
-    send(s, {"psave": 15, "n": "Weather", "ib": True, "sb": True})
-    time.sleep(2.5)
-    print("saved 15 Weather")
+    # Weather and Indoor pages: one black Solid segment over the whole matrix, for the
+    # usermod to draw on.
+    for pid, name in ((15, "Weather"), (16, "Indoor")):
+        send(s, {"on": True, "bri": BRIGHTNESS, "transition": 0,
+                 "seg": [dict(whole, id=0, grp=1, spc=0, of=0, on=True, bri=255, frz=False, fx=0, pal=0,
+                              col=[[0, 0, 0], [0, 0, 0], [0, 0, 0]], n=name),
+                         {"id": 1, "stop": 0}, {"id": 2, "stop": 0}]})
+        time.sleep(1.5)
+        send(s, {"psave": pid, "n": name, "ib": True, "sb": True})
+        time.sleep(2.5)
+        print("saved", pid, name)
 
     # 14's duration is only a cap: the usermod moves on once the text has scrolled through.
+    # 16 gets 6 s: 3 s of temperature, then 3 s of humidity.
+    pages, durs = [11, 12, 15, 13, 14], [50, 50, 50, 50, 150]
+    if INDOOR_IN_LOOP:
+        pages.insert(3, 16)
+        durs.insert(3, 60)
     send(s, {"psave": 10, "n": "Auto", "o": True, "on": True, "bootps": 10,
-             "playlist": {"ps": [11, 12, 15, 13, 14], "dur": [50, 50, 50, 50, 150],
-                          "transition": [0, 0, 0, 0, 0], "repeat": 0, "end": 0, "r": False}})
+             "playlist": {"ps": pages, "dur": durs,
+                          "transition": [0] * len(pages), "repeat": 0, "end": 0, "r": False}})
     time.sleep(2.5)
-    print("saved 10 Auto (playlist), boot preset 10")
+    print("saved 10 Auto (playlist", " -> ".join(map(str, pages)) + "), boot preset 10")
     # Start it as preset 10: saving runs the playlist too, but as an unnamed one (id 0), which
     # the auto_return usermod would count as having left the loop.
     send(s, {"ps": 10})

@@ -10,8 +10,9 @@ A short manual. The full project notes are in [ESP32_LED_matrix.md](ESP32_LED_ma
 | 27 | Radar sensor OUT | Wire it directly, without a divider. High (3.3 V) means someone is present. |
 | 12 | Loop button, other leg to **GND** | Uses the internal pull-up. **Never connect it to 3.3 V**: GPIO12 is a strapping pin, and the board won't boot if it's pulled high. Leave it out of WLED's button settings. |
 | 0 | BOOT button on the board | WLED button #0. |
-| 14 / 15 / 32 | Reserved for an I2S microphone (INMP441) | SCK / WS / SD. Wire the mic's VDD to 3V3 and its GND and L/R to GND. Don't use these pins for anything else. |
-| 21 / 22 | Free; planned indoor sensor | I2C SDA / SCL for an SHT31 or AHT20. Mount the sensor 10–20 cm from the board and panels, which warm it. |
+| 14 / 15 / 32 | Reserved for an I2S microphone (INMP441 or MS3625) | SCK / WS / SD. Wire the mic's VDD to 3V3 and its GND and L/R to GND. Don't use these pins for anything else. |
+| 26 | DHT22 / AM2302 OUT | Indoor temperature and humidity. Power the sensor from **3V3**, not 5 V. Mount it 10–20 cm from the board and panels, which warm it. |
+| 21 / 22 | Free | Kept for I2C (SDA / SCL). |
 | 5V / GND | Panels and radar power | All of it comes from one PC USB port. |
 
 Power limits:
