@@ -6,8 +6,9 @@
 // Rows run top to bottom. Icon letters are colours (see indoor_page.cpp), '.' is off;
 // in the percent sign '#' is on.
 //
-// Same layout as the weather page: icon in x 0..6, a blank column, the value centred in
-// x 8..23, all in rows 0..6 (row 7 belongs to the presence marker).
+// On 32x8 the page shows the temperature and humidity side by side, without icons. On a
+// 24x8 matrix it uses the weather page's layout -- icon in x 0..6, a blank column, the
+// value centred in x 8..23 -- and the icons below. All in rows 0..6.
 
 namespace indoor {
 
@@ -36,7 +37,8 @@ static const char *const DROP[ICON] = {
   "..BBB..",
 };
 
-// 5 wide: "45%" is 4 + 1 + 4 + 1 + 5 = 15 columns, inside the 16 for the value.
+// 5 wide: "45%" is 4 + 1 + 4 + 1 + 5 = 15 columns, inside the 16 for the value on 24x8;
+// on 32x8, "22°" (12) + 3 blank + "45%" (15) = 30 of the 32 columns.
 constexpr int PERCENT_ROWS = 7;
 static const char *const PERCENT[PERCENT_ROWS] = {
   "##..#",

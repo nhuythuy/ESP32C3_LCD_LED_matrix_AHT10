@@ -5,7 +5,8 @@
 // Rows run top to bottom. Icon letters are colours (see weather_page.cpp), '.' is off;
 // in the digits '#' is on.
 //
-// The page is 24x8: icon in x 0..6, a blank column, the temperature centred in x 8..23.
+// The page is 8 rows: icon in x 0..6, a blank column, the temperature centred in the
+// columns from x 8 to the right edge (x 8..31 on 32x8, x 8..23 on 24x8).
 // Everything stays in rows 0..6: row 7 belongs to the presence marker.
 
 namespace wx {

@@ -1,11 +1,12 @@
 // Weather page
 //
-// Draws the "Weather" page of the clock loop (preset 15) on the 24x8 matrix:
+// Draws the "Weather" page of the clock loop (preset 15) on the 8-row matrix (32x8 here,
+// 24x8 on the classic-ESP32 build):
 //   - left panel: an icon for the *next hour's* forecast -- sun / moon, partly cloudy,
 //     cloud, fog, rain or drizzle (falling drops), snow (falling flakes), thunder;
-//   - the two panels on the right: the temperature *now*, rounded, e.g. "-5" with a
+//   - the panels on the right: the temperature *now*, rounded, e.g. "-5" with a
 //     degree mark, coloured by the temperature (ice blue below 0, white, yellow from
-//     10, orange from 20).
+//     10, orange from 20), centred in the columns right of the icon.
 // Weather from Open-Meteo (free, no key), every 15 minutes, over plain HTTP: it's public
 // data, and it spares the ~40 KB of heap a TLS connection would take next to WLED.
 // The download runs in its own FreeRTOS task, never in WLED's loop, so the clock and the
@@ -230,7 +231,8 @@ class WeatherPage : public Usermod {
         n++;
       }
       width += strlen(wx::DEGREE[0]);
-      int x = 8 + max(0, (16 - width) / 2);
+      const int room = max(16, int(Segment::maxWidth) - 8);  // the columns right of the icon
+      int x = 8 + max(0, (room - width) / 2);
       const uint32_t col = tempColor(t);
       for (int i = 0; i < n; i++) {
         drawRows(glyphs[i], x, wx::DIGIT_ROWS, col);

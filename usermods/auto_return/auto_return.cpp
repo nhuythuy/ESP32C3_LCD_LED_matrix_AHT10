@@ -28,6 +28,10 @@
 // at reset selects 1.8 V flash and the board won't boot), so never wire it to 3.3 V. The
 // pull-up is only switched on after boot, and a reset puts the pin back to its pull-down.
 //
+// ESP32-C3 build: GPIO12 is one of the C3's flash pins, so the build sets
+// AUTO_RETURN_PIN=-1 (no button) and AUTO_RETURN_NIGHT_BRI=8 (the pages run at 20 there).
+// Wire a button to a free pin (GPIO3 suits: pin -> button -> GND) and set the pin below.
+//
 // Settings (Config -> Usermods -> AutoReturn): enabled, preset, minutes, pin (-1 = no
 // button), night-bri. Status, night mode, and the presses seen, on the Info page.
 // JSON state:
@@ -37,6 +41,13 @@
 //                                  testing, not saved, cleared on reboot
 
 #include "wled.h"
+
+#ifndef AUTO_RETURN_PIN
+  #define AUTO_RETURN_PIN 12
+#endif
+#ifndef AUTO_RETURN_NIGHT_BRI
+  #define AUTO_RETURN_NIGHT_BRI 40
+#endif
 
 class AutoReturn : public Usermod {
   private:
@@ -53,8 +64,8 @@ class AutoReturn : public Usermod {
     bool     enabled  = true;
     uint8_t  preset   = 10;   // the loop: the "Auto" playlist
     uint16_t minutes  = 10;
-    int8_t   pin      = 12;
-    uint8_t  nightBri = 40;
+    int8_t   pin      = AUTO_RETURN_PIN;
+    uint8_t  nightBri = AUTO_RETURN_NIGHT_BRI;
     bool     night    = false;
     bool     pinOk    = false;
     bool     initDone = false;
@@ -76,7 +87,7 @@ class AutoReturn : public Usermod {
     bool holding() const    { return inLoop() || bri == 0 || realtimeMode != REALTIME_MODE_INACTIVE; }
 
     void goBack() {
-      night = false;                                 // the loop's pages bring brightness 90 back
+      night = false;                                 // the loop's pages bring their brightness back
       applyPreset(preset, CALL_MODE_BUTTON_PRESET);  // applied from WLED's own loop, shortly
       lastChange = millis();
     }

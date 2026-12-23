@@ -1,23 +1,24 @@
 """Recreate the clock presets on the board over USB serial (see ../../ESP32_LED_matrix.md).
 
-   11 Date       DD | MM | YY, two digits per panel: amber | magenta | cyan
+   11 Date       DD | MM | YY: amber | magenta | cyan, the three pairs spread evenly along
+                 the matrix (one per panel on 24x8; 10 columns each on 32x8)
    12 Time       HH | MM | SS: green | blue | yellow
                  Each field its own colour, so they read apart; each page leads with its own
                  (amber vs green), so the date can't be mistaken for the time.
    13 Animation  stored as a raw API call, so the random effect (one of 8 non-audio 2D
                  effects, IDs 176-183) and palette (6-59) are re-rolled every time
-   14 Greeting   one line of scrolling text across all three panels, 8 px font; text,
+   14 Greeting   one line of scrolling text across all the panels, 8 px font; text,
                  colours and scroll speed are set live by the season_greeting usermod
    15 Weather    a black canvas: the weather_page usermod draws the next hour's icon and
                  the temperature now on top of it
-   16 Indoor     a black canvas for the indoor_page usermod: room temperature, then humidity,
-                 from the DHT22 on GPIO26
-   10 Auto       playlist 11 -> 12 -> 15 -> 13 (5 s each) -> 14 (one full scroll, ~10 s;
-                 15 s cap), forever; made the boot preset. With INDOOR_IN_LOOP, 16 (6 s)
-                 follows 15: indoors right after outdoors.
+   16 Indoor     a black canvas for the indoor_page usermod: temperature and humidity from
+                 the AHT10, side by side on 32x8 (in turn, 3 s each, on 24x8)
+   10 Auto       playlist 11 -> 12 -> 15 -> 16 -> 13 (5 s each) -> 14 (one full scroll,
+                 ~10 s; 15 s cap), forever; made the boot preset. 16 follows 15: indoors
+                 right after outdoors (6 s on 24x8, to show both values).
 
 The panels are 8x8 and laid out along the matrix's long side, read from the board: side
-by side (24x8, the current build) or stacked (8x24, the first build).
+by side (32x8 on this ESP32-C3 build, 24x8 on the classic-ESP32 one) or stacked.
 
 Presets live in the board's file system, not in this repo: run this after a flash erase
 or on a new board, once LED count, 2D layout and current limit are set in the app.
@@ -31,10 +32,15 @@ from wled_serial import open_port, send, summary
 
 DATE_COLORS = [[255, 110, 0], [255, 0, 180], [0, 180, 255]]   # day, month, year
 TIME_COLORS = [[0, 255, 0], [0, 90, 255], [255, 200, 0]]     # hour, minute, second
-BRIGHTNESS = 90  # keeps the busiest digits (08:08:08) under the 450 mA limit
-# Put the Indoor page in the loop. Off until the DHT22 is wired: preset 16 is still saved,
-# so it can be tried by hand ({"ps":16}). The page also skips itself while no sensor answers.
-INDOOR_IN_LOOP = False
+# Minimal power: the panels run off the board's USB 5 V. 20 of 255 is low, yet leaves the
+# dimmer channels of the page colours (the blue minutes, the weather's ice blue) above
+# zero. Lower it if the panels still look brighter than needed; WLED's own estimate of the
+# current shows as "pwr" in the summary line and on the app's Info page. Brightness can't
+# cut the panels' standby draw (~1 mA per LED even when black).
+BRIGHTNESS = 20
+# Put the Indoor page in the loop (preset 16 is saved either way, to try by hand with
+# {"ps":16}). The page also skips itself while no sensor answers.
+INDOOR_IN_LOOP = True
 
 
 def area(x, y, w, h):
@@ -42,16 +48,22 @@ def area(x, y, w, h):
 
 
 def text_seg(i, box, name, col, font_c2=0):
-    """Scrolling Text in `box`. On one 8x8 panel two digits in font 0 are 7 px wide, so they
-    fit and WLED centres them instead of scrolling."""
+    """Scrolling Text in `box`. Two digits in font 0 are 7 px wide, so in a box 8 or more
+    wide they fit and WLED centres them instead of scrolling."""
     return dict(box, id=i, grp=1, spc=0, of=0, on=True, bri=255, frz=False, fx=122, sx=128, ix=128,
                 c1=0, c2=font_c2, c3=16, o1=False, o2=False, o3=False, pal=0,
                 rev=False, rY=False, mi=False, mY=False, col=[col, [0, 0, 0], [0, 0, 0]], n=name)
 
 
 def panels(w, h):
-    """The three 8x8 panels in reading order, along the long side."""
-    return [area(8 * k, 0, 8, 8) if w > h else area(0, 8 * k, 8, 8) for k in range(3)]
+    """Three equal boxes for DD | MM | YY or HH | MM | SS, spread along the long side: one 8x8
+    panel each on 24x8, 10 columns each on 32x8 (1 spare column at each end), so the pairs
+    stand 3 columns apart instead of 1."""
+    long_side = max(w, h)
+    box = long_side // 3
+    first = (long_side - 3 * box) // 2
+    return [area(first + box * k, 0, box, 8) if w > h else area(0, first + box * k, 8, box)
+            for k in range(3)]
 
 
 def text_preset(s, pid, name, tokens, cols, boxes):
@@ -105,11 +117,12 @@ def main():
         print("saved", pid, name)
 
     # 14's duration is only a cap: the usermod moves on once the text has scrolled through.
-    # 16 gets 6 s: 3 s of temperature, then 3 s of humidity.
+    # 16 shows both values at once from 32 columns; narrower, it needs 6 s: 3 s of
+    # temperature, then 3 s of humidity.
     pages, durs = [11, 12, 15, 13, 14], [50, 50, 50, 50, 150]
     if INDOOR_IN_LOOP:
         pages.insert(3, 16)
-        durs.insert(3, 60)
+        durs.insert(3, 50 if max(w, h) >= 32 else 60)
     send(s, {"psave": 10, "n": "Auto", "o": True, "on": True, "bootps": 10,
              "playlist": {"ps": pages, "dur": durs,
                           "transition": [0] * len(pages), "repeat": 0, "end": 0, "r": False}})

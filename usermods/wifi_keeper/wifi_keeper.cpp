@@ -17,10 +17,15 @@
 // The copy is as private as WLED's own wsec.json: plain text in this board's flash. A full
 // flash erase (esptool erase_flash) clears NVS too; nothing survives that.
 //
-// Info page: how many networks the copy holds (never their names or passwords), and
-// whether it restored them at this boot. JSON state:
+// Info page: how many networks the copy holds (never their names or passwords), whether it
+// restored them at this boot, and the WiFi transmit power (the radio's actual / WLED's
+// setting, in dBm). JSON state:
 //   {"WiFiKeeper":{"forget":true}}   delete the copy (WLED's own list is left alone; the
 //                                    copy is made again from it within 10 s)
+//   {"WiFiKeeper":{"txpwr":44}}      set WLED's transmit power, in quarter dBm (8 = 2 dBm ..
+//                                    78 = 19.5 dBm; 34 = 8.5, 44 = 11, 52 = 13), saved, and
+//                                    reconnect. WLED offers it only in its web settings,
+//                                    which a board that can't join WiFi never reaches.
 
 #include "wled.h"
 #include <Preferences.h>
@@ -126,12 +131,21 @@ class WiFiKeeper : public Usermod {
       if (!enabled) { info.add(F("disabled")); return; }
       String s = String(nKept) + (nKept == 1 ? F(" network kept") : F(" networks kept"));
       if (restored) s += F(", restored them at this boot");
+      s += F(" | TX "); s += String(WiFi.getTxPower() / 4.0f, 1);
+      s += F(" / "); s += String(txPower / 4.0f, 1); s += F(" dBm");
       info.add(s);
     }
 
     void readFromJsonState(JsonObject& root) override {
       JsonObject cmd = root[FPSTR(_name)];
-      if (cmd.isNull() || !(cmd["forget"] | false)) return;
+      if (cmd.isNull()) return;
+      const int tx = cmd["txpwr"] | 0;
+      if (tx) {
+        txPower = constrain(tx, int(WIFI_POWER_2dBm), int(WIFI_POWER_19_5dBm));
+        configNeedsWrite = true;
+        forceReconnect   = true;  // WLED's reconnect applies txPower
+      }
+      if (!(cmd["forget"] | false)) return;
       Preferences p;
       if (p.begin(NVS_NAMESPACE, false)) { p.clear(); p.end(); }
       nKept     = 0;

@@ -1,0 +1,8 @@
+{
+  "name": "oled_status",
+  "build": { "libArchive": false },
+  "dependencies": {
+    "olikraus/U8g2": "^2.35.9",
+    "Wire": ""
+  }
+}

@@ -1,6 +1,7 @@
 """Preview the indoor page (indoor_art.h, with the weather page's digits) as text, the way
-the 24x8 matrix will show it: icon, blank column, value centred in the 16 columns on the
-right, rows 0..6 (row 7 is the presence marker's).
+the matrix will show it, rows 0..6:
+  - 32x8: temperature and humidity side by side, centred together;
+  - 24x8: icon, blank column, the value centred in the 16 columns on the right, in turn.
 
     python3 preview_art.py
 """
@@ -10,6 +11,7 @@ from pathlib import Path
 here = Path(__file__).parent
 art = (here / "indoor_art.h").read_text()
 wx = (here.parent / "weather_page" / "weather_art.h").read_text()
+SIDE_GAP = 3  # as in indoor_page.cpp
 
 
 def block(src, name):
@@ -23,29 +25,50 @@ glyph = {c: glyphs[i] for i, c in enumerate("0123456789-")}
 UNIT = {"deg": block(wx, "DEGREE"), "pct": block(art, "PERCENT")}
 
 
-def frame(icon, value, unit):
-    """Same arithmetic as drawValue() in indoor_page.cpp."""
-    rows = [["." for _ in range(24)] for _ in range(8)]
-    for y, line in enumerate(block(art, icon)):
-        for x, c in enumerate(line):
-            rows[y][x] = c
-    parts = [glyph[c] for c in str(value)]
-    width = sum(len(p[0]) + 1 for p in parts) + len(UNIT[unit][0])
-    assert width <= 16, f"{value}{unit}: {width} px does not fit 16"
-    x = 8 + max(0, (16 - width) // 2)
-    for p in parts + [UNIT[unit]]:
+def value_parts(value, unit):
+    parts = [glyph[c] for c in str(value)] + [UNIT[unit]]
+    width = sum(len(p[0]) + 1 for p in parts[:-1]) + len(parts[-1][0])
+    return parts, width
+
+
+def draw(rows, x, parts, mark):
+    for p in parts:
         for y, line in enumerate(p):
             for dx, c in enumerate(line):
-                if c == "#":
-                    rows[y][x + dx] = "#"
+                if c == "#" and 0 <= x + dx < len(rows[0]):
+                    rows[y][x + dx] = mark
         x += len(p[0]) + 1
+
+
+def frame(w, temp, hum, show_temp=True):
+    """Same arithmetic as handleOverlayDraw() in indoor_page.cpp. 'T' marks temperature
+    pixels and 'H' humidity, so the two colours can be told apart."""
+    rows = [["." for _ in range(w)] for _ in range(8)]
+    tp, tw = value_parts(temp, "deg")
+    hp, hw = value_parts(hum, "pct")
+    if tw + 1 + hw <= w:
+        gap = min(SIDE_GAP, w - tw - hw)
+        x = (w - tw - gap - hw) // 2
+        draw(rows, x, tp, "T")
+        draw(rows, x + tw + gap, hp, "H")
+        return ["".join(r) for r in rows], tw + gap + hw
+    icon = block(art, "HOUSE" if show_temp else "DROP")
+    for y, line in enumerate(icon):
+        for x, c in enumerate(line):
+            rows[y][x] = c
+    parts, width = (tp, tw) if show_temp else (hp, hw)
+    room = max(16, w - 8)
+    draw(rows, 8 + max(0, (room - width) // 2), parts, "T" if show_temp else "H")
     return ["".join(r) for r in rows], width
 
 
-for icon, value, unit in [("HOUSE", 21, "deg"), ("DROP", 38, "pct"),
-                          ("HOUSE", 17, "deg"), ("DROP", 99, "pct"), ("DROP", 8, "pct")]:
-    rows, width = frame(icon, value, unit)
-    print(f"{icon} {value}{'°' if unit == 'deg' else '%'} ({width} px)")
+for temp, hum in [(22, 45), (17, 99), (-5, 8)]:
+    rows, width = frame(32, temp, hum)
+    print(f"32x8: {temp}° {hum}% ({width} px)")
     print("\n".join("  " + r for r in rows))
-print("widest temperature:", max(frame("HOUSE", t, "deg")[1] for t in range(-40, 81)), "px of 16 (-40..80)")
-print("widest humidity:   ", max(frame("DROP", h, "pct")[1] for h in range(0, 100)), "px of 16 (0..99)")
+for show_temp in (True, False):
+    rows, width = frame(24, 21, 38, show_temp)
+    print(f"24x8: {'21°' if show_temp else '38%'} ({width} px)")
+    print("\n".join("  " + r for r in rows))
+widest = max(frame(32, t, h)[1] for t in range(-9, 100) for h in range(0, 100))
+print("widest pair on 32x8:", widest, "px of 32 (-9..99 deg, 0..99 %)")

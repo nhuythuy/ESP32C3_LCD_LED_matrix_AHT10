@@ -6,10 +6,21 @@ as POST /json/state, and answers with {"state":..., "info":...} when the command
 
 The port must be opened with DTR and RTS both asserted *before* open(): with them low,
 pyserial drops DTR while RTS is still high, the board's auto-reset circuit pulses EN and
-WLED reboots.
+WLED reboots. (The ESP32-C3's native USB has no such circuit, but its USB-serial block
+copies it: RTS without DTR resets the chip just the same.)
+
+The port is the first /dev/ttyACM* (ESP32-C3, native USB), else the first /dev/ttyUSB*
+(classic ESP32 with a USB-serial chip).
 
 Serial reaches *state* only (segments, presets, brightness, ...). Config -- LED count,
 current limit, 2D layout, time zone, buttons -- is set from the web UI / app.
+
+Commands go out in 64-byte pieces, 25 ms apart. The ESP32-C3's native USB serial keeps only
+256 received bytes and drops whatever arrives while they wait to be read: sent at USB speed,
+a 1.5 KB preset command lost its middle, WLED couldn't parse it, and the preset was saved
+from whatever the panels showed instead. (The classic ESP32's USB-serial chip at 115200
+baud fed the bytes slowly enough on its own.) WLED starts reading at its next loop and then
+waits up to 100 ms for each further byte, so 25 ms gaps are safe.
 
 A "v": true reply is ~2 KB, which takes ~170 ms at 115200 baud, and WLED's loop waits for
 it. Poll every few seconds at most while timing anything on the panels: polling several
@@ -25,10 +36,13 @@ import time
 
 import serial  # pyserial
 
+CHUNK = 64          # bytes per piece: one USB packet
+CHUNK_GAP_S = 0.025
+
 
 def open_port(port=None):
     s = serial.Serial()
-    s.port = port or sorted(glob.glob("/dev/ttyUSB*"))[0]
+    s.port = port or (sorted(glob.glob("/dev/ttyACM*")) + sorted(glob.glob("/dev/ttyUSB*")))[0]
     s.baudrate, s.timeout = 115200, 0.2
     s.dtr = True  # both high before open(), or the board resets
     s.rts = True
@@ -41,7 +55,12 @@ def send(s, cmd, wait=3.0):
     if not isinstance(cmd, str):
         cmd = json.dumps(cmd)
     s.reset_input_buffer()
-    s.write(cmd.encode() + b"\n")
+    data = cmd.encode() + b"\n"
+    for i in range(0, len(data), CHUNK):
+        s.write(data[i:i + CHUNK])
+        s.flush()
+        if i + CHUNK < len(data):
+            time.sleep(CHUNK_GAP_S)
     buf, end = b"", time.time() + wait
     while time.time() < end:
         buf += s.read(4096)
@@ -61,7 +80,7 @@ def summary(reply):
     segs = [s.get("n") if s["fx"] == 122 else f"fx{s['fx']}" for s in state["seg"]]
     return (f"{info['time']} | up {info['uptime']} s | bri {state['bri']} | "
             f"{leds['pwr']}/{leds['maxpwr']} mA | boot preset {leds.get('bootps')} | "
-            f"playlist {state.get('pl')} | {info.get('u', {}).get('Presence')} | {segs}")
+            f"playlist {state.get('pl')} | {info.get('u', {}).get('Indoor')} | {segs}")
 
 
 if __name__ == "__main__":
