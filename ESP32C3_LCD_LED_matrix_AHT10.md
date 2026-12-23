@@ -217,25 +217,35 @@ First match wins (`usermods/season_greeting/greeting_calendar.h`):
 
 | Dates | Text | Colours (top → bottom) |
 |-------|------|------------------------|
-| no correct time | God Jul | white → red |
-| 26–31 Dec | Happy new year | white → gold |
-| 1 Nov – 25 Dec | God Jul 2026 | white → red |
-| January | Happy new year 2027 | white → gold |
-| Palm Sunday – Easter Monday | Happy Easter 2027! | yellow → orange |
+| no correct time | God jul | white → red |
+| 26–31 Dec | Godt nyttår! | white → gold |
+| 1 Nov – 25 Dec | God jul 2026 | white → red |
+| 1–6 Jan (to Epiphany) | Godt nyttår 2027! | white → gold |
+| Palm Sunday – Easter Monday | God påske 2027! | yellow → orange |
 | 17 May | Gratulerer med dagen! | red → blue |
+| 23 Jun | God sankthans! | yellow → red |
 | 25–31 Oct | Happy Halloween! | orange → purple |
-| February | God vinter 2027! | white → ice blue |
-| March – May | Happy spring 2027! | yellow → green |
+| 7 Jan – February | God vinter 2027! | white → ice blue |
+| March – May | God vår 2027! | yellow → green |
 | June – August | God sommer 2027! | yellow → orange-red |
-| September – October | Happy autumn 2027! | amber → red |
+| September – October | God høst 2027! | amber → red |
 
-The year comes from the clock. The fonts are ASCII only, hence English where the
-Norwegian word needs å or ø. Check the rules on the PC after changing them:
+The year comes from the clock. Check the rules on the PC after changing them:
 
 ```bash
 cd usermods/season_greeting
 g++ -std=c++17 -Wall -o /tmp/greeting_test test_calendar.cpp && /tmp/greeting_test
 ```
+
+**å, æ, ø.** WLED's built-in fonts stop at ASCII, so the greeting has its own font:
+WLED's console 6x8 (the greeting's font before) plus Æ Ø Å æ ø å é, made by
+`usermods/season_greeting/make_nordic_font.py` (it prints a preview; the pixel art is in
+the script). The usermod writes it to the board's file system as `/nordic6x8.wbf` at boot
+whenever it is missing or different, so a factory reset can't lose it, and switches on
+Scrolling Text's **Custom Font**. The Info page says `font ok` (or `font written` right
+after it put the file there). WLED numbers file fonts by their order on the file system,
+so keep this the only `.wbf` there, or the greeting may pick another one. Any other
+character outside the font shows as `?`.
 
 Preview another date on the panels (not saved; a reboot clears it):
 

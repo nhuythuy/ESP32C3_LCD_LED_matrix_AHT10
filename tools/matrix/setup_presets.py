@@ -94,8 +94,9 @@ def main():
 
     # Greeting page: one segment over the whole matrix. The usermod rewrites text, colours
     # and speed; the values here are the layout, the font and a Christmas look to start from.
-    text = text_seg(0, whole, "God Jul", [255, 255, 255], font_c2=150)  # font 2: console 6x8
+    text = text_seg(0, whole, "God jul", [255, 255, 255], font_c2=150)  # font 2: console 6x8
     text["o1"] = True                    # Gradient: colour 1 (top row) -> colour 3 (bottom row)
+    text["o2"] = True                    # Custom Font: the usermod's /nordic6x8.wbf (å, æ, ø)
     text["col"][2] = [255, 0, 0]
     send(s, {"on": True, "bri": BRIGHTNESS, "transition": 0,
              "seg": [text, {"id": 1, "stop": 0}, {"id": 2, "stop": 0}]})

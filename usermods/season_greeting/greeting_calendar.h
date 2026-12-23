@@ -5,20 +5,21 @@
 //   g++ -std=c++17 -o /tmp/gt test_calendar.cpp && /tmp/gt
 //
 // Rules, first match wins:
-//   no correct time yet        God Jul
-//   26-31 Dec                  Happy new year
-//   1 Nov - 25 Dec             God Jul <year>
-//   January                    Happy new year <year>
-//   Palm Sunday - Easter Mon.  Happy Easter <year>!
+//   no correct time yet        God jul
+//   26-31 Dec                  Godt nyttår!
+//   1 Nov - 25 Dec             God jul <year>
+//   1-6 Jan                    Godt nyttår <year>!         (to Epiphany, trettendedag)
+//   Palm Sunday - Easter Mon.  God påske <year>!
 //   17 May                     Gratulerer med dagen!      (Norway's Constitution Day)
+//   23 Jun                     God sankthans!             (Midsummer Eve)
 //   25-31 Oct                  Happy Halloween!
-//   February                   God vinter <year>!
-//   March - May                Happy spring <year>!
+//   7 Jan - February           God vinter <year>!
+//   March - May                God vår <year>!
 //   June - August              God sommer <year>!
-//   September - October        Happy autumn <year>!
+//   September - October        God høst <year>!
 //
-// The built-in fonts are ASCII only (no a-ring / o-slash), hence English where the
-// Norwegian word needs them ("God vaar", "God hoest", "God paaske").
+// The texts are UTF-8. å, æ, ø come from the greeting's own font (nordic_font.h, made by
+// make_nordic_font.py): WLED's built-in fonts stop at ASCII.
 
 #include <stdint.h>
 #include <stdio.h>
@@ -30,7 +31,7 @@ namespace greeting {
 struct Theme { uint32_t top, bottom; };  // 0xRRGGBB
 
 struct Greeting {
-  char     text[32];  // scrolling text (WLED segment names hold up to 64 on ESP32)
+  char     text[48];  // UTF-8 scrolling text (WLED segment names hold up to 64 bytes on ESP32)
   uint32_t top, bottom;
 };
 
@@ -43,6 +44,7 @@ constexpr Theme MAY_17    = {0xFF0000, 0x0030FF};  // red to blue
 constexpr Theme SUMMER    = {0xFFFF00, 0xFF4000};  // sun yellow to orange
 constexpr Theme AUTUMN    = {0xFFA000, 0xFF2000};  // amber to red
 constexpr Theme HALLOWEEN = {0xFF6000, 0x8000FF};  // pumpkin to purple
+constexpr Theme MIDSUMMER = {0xFFE000, 0xFF2000};  // bonfire: yellow flame to red
 
 inline bool isLeap(int y) { return (y % 4 == 0 && y % 100 != 0) || y % 400 == 0; }
 
@@ -70,22 +72,23 @@ inline Greeting make(const Theme &t, const char *fmt, int year) {
 
 // timeKnown: the clock was set from NTP (or the phone app); otherwise y/m/d are meaningless.
 inline Greeting forDate(bool timeKnown, int y, int m, int d) {
-  if (!timeKnown)              return make(CHRISTMAS, "God Jul", 0);
-  if (m == 12 && d >= 26)      return make(NEW_YEAR,  "Happy new year", 0);
-  if (m == 11 || m == 12)      return make(CHRISTMAS, "God Jul %d", y);
-  if (m == 1)                  return make(NEW_YEAR,  "Happy new year %d", y);
+  if (!timeKnown)              return make(CHRISTMAS, "God jul", 0);
+  if (m == 12 && d >= 26)      return make(NEW_YEAR,  "Godt nyttår!", 0);
+  if (m == 11 || m == 12)      return make(CHRISTMAS, "God jul %d", y);
+  if (m == 1 && d <= 6)        return make(NEW_YEAR,  "Godt nyttår %d!", y);
 
   int em, ed;
   easterSunday(y, em, ed);
   const int easter = dayOfYear(y, em, ed), today = dayOfYear(y, m, d);
-  if (today >= easter - 7 && today <= easter + 1) return make(EASTER, "Happy Easter %d!", y);
+  if (today >= easter - 7 && today <= easter + 1) return make(EASTER, "God påske %d!", y);
 
   if (m == 5 && d == 17)       return make(MAY_17,    "Gratulerer med dagen!", 0);
+  if (m == 6 && d == 23)       return make(MIDSUMMER, "God sankthans!", 0);
   if (m == 10 && d >= 25)      return make(HALLOWEEN, "Happy Halloween!", 0);
-  if (m == 2)                  return make(WINTER,    "God vinter %d!", y);
-  if (m >= 3 && m <= 5)        return make(SPRING,    "Happy spring %d!", y);
-  if (m >= 6 && m <= 8)        return make(SUMMER,    "God sommer %d!", y);
-  return                              make(AUTUMN,    "Happy autumn %d!", y);  // Sep, Oct
+  if (m <= 2)                  return make(WINTER,    "God vinter %d!", y);  // 7 Jan - Feb
+  if (m <= 5)                  return make(SPRING,    "God vår %d!", y);
+  if (m <= 8)                  return make(SUMMER,    "God sommer %d!", y);
+  return                              make(AUTUMN,    "God høst %d!", y);  // Sep, Oct
 }
 
 }  // namespace greeting

@@ -24,31 +24,37 @@ int main() {
     printf("%s Easter %d = %02d-%02d\n", ok ? "ok  " : "FAIL", e[0], m, d);
   }
 
-  expect(false, 1970,  1,  1, "God Jul");
-  expect(false, 2026,  7, 15, "God Jul");
+  expect(false, 1970,  1,  1, "God jul");
+  expect(false, 2026,  7, 15, "God jul");
   expect(true,  2026, 10, 31, "Happy Halloween!");
-  expect(true,  2026, 11,  1, "God Jul 2026");
-  expect(true,  2026, 12, 13, "God Jul 2026");
-  expect(true,  2026, 12, 25, "God Jul 2026");
-  expect(true,  2026, 12, 26, "Happy new year");
-  expect(true,  2026, 12, 31, "Happy new year");
-  expect(true,  2027,  1,  1, "Happy new year 2027");
-  expect(true,  2027,  1, 31, "Happy new year 2027");
+  expect(true,  2026, 11,  1, "God jul 2026");
+  expect(true,  2026, 12, 13, "God jul 2026");
+  expect(true,  2026, 12, 25, "God jul 2026");
+  expect(true,  2026, 12, 26, "Godt nyttår!");
+  expect(true,  2026, 12, 31, "Godt nyttår!");
+  expect(true,  2027,  1,  1, "Godt nyttår 2027!");
+  expect(true,  2027,  1,  6, "Godt nyttår 2027!");
+  expect(true,  2027,  1,  7, "God vinter 2027!");
+  expect(true,  2027,  1, 31, "God vinter 2027!");
   expect(true,  2027,  2,  1, "God vinter 2027!");
-  expect(true,  2027,  3, 20, "Happy spring 2027!");    // day before Palm Sunday (21 Mar)
-  expect(true,  2027,  3, 21, "Happy Easter 2027!");
-  expect(true,  2027,  3, 29, "Happy Easter 2027!");    // Easter Monday
-  expect(true,  2027,  3, 30, "Happy spring 2027!");
-  expect(true,  2027,  3, 19, "Happy spring 2027!");
-  expect(true,  2027,  5, 16, "Happy spring 2027!");
+  expect(true,  2027,  3, 20, "God vår 2027!");          // day before Palm Sunday (21 Mar)
+  expect(true,  2027,  3, 21, "God påske 2027!");
+  expect(true,  2027,  3, 29, "God påske 2027!");        // Easter Monday
+  expect(true,  2027,  3, 30, "God vår 2027!");
+  expect(true,  2027,  3, 19, "God vår 2027!");
+  expect(true,  2027,  5, 16, "God vår 2027!");
   expect(true,  2027,  5, 17, "Gratulerer med dagen!");
   expect(true,  2027,  6,  1, "God sommer 2027!");
+  expect(true,  2027,  6, 22, "God sommer 2027!");
+  expect(true,  2027,  6, 23, "God sankthans!");
+  expect(true,  2027,  6, 24, "God sommer 2027!");
   expect(true,  2027,  8, 31, "God sommer 2027!");
-  expect(true,  2027,  9,  1, "Happy autumn 2027!");
-  expect(true,  2027, 10, 24, "Happy autumn 2027!");
+  expect(true,  2027,  9,  1, "God høst 2027!");
+  expect(true,  2027, 10, 24, "God høst 2027!");
   expect(true,  2027, 10, 25, "Happy Halloween!");
-  expect(true,  2028,  2, 29, "God vinter 2028!");      // leap day
-  expect(true,  2038,  4, 26, "Happy Easter 2038!");    // latest possible Easter Monday
+  expect(true,  2028,  2, 29, "God vinter 2028!");       // leap day
+  expect(true,  2038,  4, 26, "God påske 2038!");        // latest possible Easter Monday
+  expect(true,  2285,  3, 22, "God påske 2285!");        // earliest possible Easter Sunday
 
   printf("\n%s (%d failure%s)\n", failures ? "FAILED" : "ALL PASSED", failures, failures == 1 ? "" : "s");
   return failures ? 1 : 0;

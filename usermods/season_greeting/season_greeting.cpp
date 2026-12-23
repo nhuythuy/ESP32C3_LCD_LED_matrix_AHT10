@@ -1,10 +1,15 @@
 // Season greeting
 //
 // Drives the "Greeting" page of the clock's playlist (date -> time -> animation -> greeting):
-//   - picks the text and colours for today from greeting_calendar.h ("God Jul 2026",
-//     "Happy new year", ...), or plain "God Jul" while the clock has no correct time;
-//   - writes them into the page's Scrolling Text segment (one line across all three
-//     panels), with the letters fading from the theme's top colour to its bottom colour;
+//   - picks the text and colours for today from greeting_calendar.h ("God jul 2026",
+//     "Godt nyttår 2027!", "God påske", ...), or plain "God jul" while the clock has no
+//     correct time;
+//   - writes them into the page's Scrolling Text segment (one line across all the
+//     panels), with the letters fading from the theme's top colour to its bottom colour,
+//     in the greeting's own font: WLED's built-in fonts are ASCII only, so the mod keeps
+//     /nordic6x8.wbf (console 6x8 + Æ Ø Å æ ø å é, nordic_font.h) in the file system,
+//     writing it at boot whenever it's missing or different, and turns on Scrolling
+//     Text's "Custom Font". It is the only .wbf there, so every font number finds it;
 //   - sets the scroll speed from the text's width so one full pass takes as close to
 //     10 s as whole frames allow, and moves the playlist on as soon as that pass is
 //     complete;
@@ -26,19 +31,9 @@
 
 #include "wled.h"
 #include "greeting_calendar.h"
+#include "nordic_font.h"
 
-// Glyph widths (ASCII 32..126) of the two variable-width built-in fonts, both with 1 px
-// spacing, taken from wled00/src/font/*.wbf; used to work out how far the text scrolls.
-// Font 1: TinyUnicode 8 px (5 px tall letters).
-static const uint8_t FONT1_WIDTH[95] PROGMEM = {
-  7, 1, 3, 5, 4, 3, 5, 1, 2, 2, 3, 3, 2, 3, 1, 3, 4, 2, 4, 4, 4, 4, 4, 4, 4, 4, 1, 2, 2, 4, 2, 4,
-  7, 4, 4, 3, 4, 3, 3, 4, 4, 3, 4, 4, 3, 5, 4, 4, 4, 4, 4, 4, 3, 4, 4, 5, 4, 4, 3, 2, 3, 2, 3, 5,
-  2, 4, 4, 3, 4, 4, 3, 4, 4, 1, 2, 4, 1, 5, 4, 4, 4, 4, 3, 4, 3, 4, 4, 5, 3, 4, 4, 3, 1, 3, 5};
-// Font 2: console 6x8 (the full 8 rows: the greeting's font).
-static const uint8_t FONT2_WIDTH[95] PROGMEM = {
-  6, 3, 5, 5, 4, 5, 5, 2, 2, 2, 5, 5, 2, 5, 2, 5, 5, 3, 5, 5, 5, 5, 5, 5, 5, 5, 2, 2, 4, 5, 4, 5,
-  5, 5, 5, 5, 5, 5, 5, 5, 5, 3, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 4, 3, 5, 3, 5, 6,
-  2, 5, 5, 5, 5, 5, 4, 5, 4, 2, 4, 4, 2, 5, 4, 5, 5, 5, 5, 5, 4, 4, 5, 5, 4, 4, 4, 4, 1, 4, 4};
+static const char FONT_FILE[] PROGMEM = "/nordic6x8.wbf";
 
 class SeasonGreeting : public Usermod {
   private:
@@ -48,8 +43,10 @@ class SeasonGreeting : public Usermod {
     static const char _datePreset[];
     static const char _timePreset[];
 
-    static constexpr uint32_t PASS_MS      = 10000;  // one full scroll of the greeting
-    static constexpr uint8_t  FONT_SPACING = 1;
+    static constexpr uint32_t PASS_MS = 10000;  // one full scroll of the greeting
+
+    enum FontState : uint8_t { FONT_UNKNOWN, FONT_OK, FONT_WRITTEN, FONT_FAILED };
+    FontState fontState = FONT_UNKNOWN;
 
     bool    enabled     = true;
     uint8_t greetPreset = 14;  // the greeting page
@@ -80,17 +77,57 @@ class SeasonGreeting : public Usermod {
       return greeting::forDate(timeKnown(), year(localTime), m, d);
     }
 
-    // Width in pixels of `s` in the segment's font, the same sum Scrolling Text makes. Other
-    // fonts (and custom ones) get an estimate of 5 px a letter.
-    static unsigned textWidth(const Segment &seg, const char *s) {
-      const uint8_t font = map(seg.custom2, 0, 255, 0, 4);  // as the effect picks it
-      const uint8_t *table = seg.check2 ? nullptr : font == 1 ? FONT1_WIDTH : font == 2 ? FONT2_WIDTH : nullptr;
-      unsigned w = 0, n = 0;
-      for (; *s; s++, n++) {
-        const uint8_t c = *s;
-        w += (table && c >= 32 && c <= 126) ? pgm_read_byte(&table[c - 32]) : 5;
+    // Width of one character in the greeting's font, found as WLED's FontManager finds it
+    // (getGlyphIndex): ASCII directly, higher code points through the header's Unicode
+    // offset, and '?' for anything the font doesn't have.
+    static unsigned glyphWidth(uint32_t u) {
+      const uint8_t  first  = pgm_read_byte(&NORDIC_FONT[5]);
+      const uint8_t  last   = pgm_read_byte(&NORDIC_FONT[6]);
+      uint32_t uniOff = 0;  // little-endian at bytes 8..11, read bytewise (unaligned)
+      for (int k = 3; k >= 0; k--) uniOff = (uniOff << 8) | pgm_read_byte(&NORDIC_FONT[8 + k]);
+      int idx = -1;
+      if (u <= 127) {
+        if (u >= first && u <= last) idx = u - first;
+      } else if (uniOff && u >= uniOff) {
+        const uint32_t a = u - uniOff + 128;
+        if (a >= first && a <= last) idx = a - first;
       }
-      return n ? w + FONT_SPACING * (n - 1) : 0;
+      if (idx < 0) idx = '?' - first;
+      return pgm_read_byte(&NORDIC_FONT[12 + idx]);  // the width table follows the header
+    }
+
+    // Width in pixels of the UTF-8 text `s`, the same sum Scrolling Text makes: each glyph
+    // plus the font's spacing, less the spacing after the last one.
+    static unsigned textWidth(const char *s) {
+      const unsigned spacing = pgm_read_byte(&NORDIC_FONT[3]);
+      unsigned w = 0, n = 0;
+      for (size_t i = 0, len = strlen(s); i < len; n++) {
+        uint8_t charLen;
+        const uint32_t u = utf8_decode(&s[i], &charLen);
+        if (!charLen) break;
+        i += charLen;
+        w += glyphWidth(u) + spacing;
+      }
+      return n ? w - spacing : 0;
+    }
+
+    // Puts the font file in place unless an identical one is already there.
+    void ensureFontFile() {
+      char path[sizeof(FONT_FILE)];
+      strcpy_P(path, FONT_FILE);
+      File f = WLED_FS.open(path, "r");
+      bool same = f && f.size() == sizeof(NORDIC_FONT);
+      for (size_t i = 0; same && i < sizeof(NORDIC_FONT); i += 64) {
+        uint8_t buf[64];
+        const size_t n = min(sizeof(buf), sizeof(NORDIC_FONT) - i);
+        same = f.read(buf, n) == n && memcmp_P(buf, NORDIC_FONT + i, n) == 0;
+      }
+      if (f) f.close();
+      if (same) { fontState = FONT_OK; return; }
+      f = WLED_FS.open(path, "w");
+      const bool ok = f && f.write(NORDIC_FONT, sizeof(NORDIC_FONT)) == sizeof(NORDIC_FONT);
+      if (f) f.close();
+      fontState = ok ? FONT_WRITTEN : FONT_FAILED;
     }
 
     // The page's text segment: the first one running Scrolling Text (-1: not this page's
@@ -111,13 +148,14 @@ class SeasonGreeting : public Usermod {
       seg.colors[2] = g.bottom;  // from colour 1 (top row) to colour 3 (bottom row)
       seg.palette   = 0;
       seg.check1    = true;      // "Gradient"
+      seg.check2    = true;      // "Custom Font": /nordic6x8.wbf, for å, æ, ø
       // Scrolling Text moves the text one pixel when a step is due, 250..50 ms after the
       // last one (speed 0..255), but only on a frame: a step really lasts a whole number of
       // frames (~23 ms each), so a pass can only take certain lengths. Measured on
       // "God Jul 2026": 4 frames a step = 8.5 s, 5 frames = 10.7 s, nothing in between.
       // Pick the frame count that brings one pass (text width + segment width) closest to
       // PASS_MS, and ask for a delay half a frame short of it, so jitter can't tip it.
-      const unsigned px      = textWidth(seg, g.text) + seg.virtualWidth();
+      const unsigned px      = textWidth(g.text) + seg.virtualWidth();
       const unsigned fps     = strip.getFps();  // measured, 0 before the first frames
       const float    frameMs = 1000.0f / (fps ? fps : strip.getTargetFps());
       framesPerStep = max(1U, unsigned(PASS_MS / (px * frameMs) + 0.5f));
@@ -126,7 +164,9 @@ class SeasonGreeting : public Usermod {
     }
 
   public:
-    void setup() override {}
+    void setup() override {
+      if (enabled) ensureFontFile();  // before the first frame: the effect reads it then
+    }
 
     void loop() override {
       if (!enabled) return;
@@ -192,6 +232,8 @@ class SeasonGreeting : public Usermod {
       if (!enabled) { info.add(F("disabled")); return; }
       String s = current().text;
       if (testMonth || testNoTime) s += F(" (preview)");
+      s += fontState == FONT_OK ? F(" | font ok") : fontState == FONT_WRITTEN ? F(" | font written")
+         : fontState == FONT_FAILED ? F(" | font NOT written") : F("");
       if (lastPassMs) {
         s += F(" | pass ");  s += lastPassMs / 100 / 10.0f;
         s += F(" s, page "); s += lastPageMs / 100 / 10.0f;
