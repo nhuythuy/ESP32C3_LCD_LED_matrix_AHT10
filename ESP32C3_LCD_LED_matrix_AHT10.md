@@ -8,12 +8,12 @@ It is a copy of [ESP32_LED_matrix](../ESP32_LED_matrix) (classic ESP32, three pa
 2026-12-23 from its `indoor-page` branch), adapted to this board. The rest of this
 repository is upstream WLED (`upstream` = github.com/wled/WLED). Local changes are this
 file, `PINS_AND_BUTTONS.md`, `platformio_override.ini`, the usermods `season_greeting`,
-`weather_page`, `indoor_page`, `auto_return`, `wifi_keeper`, `oled_status`, `matrix_layout`
-(and `presence_indicator`, not built here) in `usermods/`, `tools/matrix/`, and one patch to
+`weather_page`, `indoor_page`, `clock_page`, `auto_return`, `wifi_keeper`, `oled_status`,
+`matrix_layout` (and `presence_indicator`, not built here) in `usermods/`, `tools/matrix/`, and one patch to
 WLED itself: `wled00/button.cpp`, behind `WLED_DISABLE_BUTTON_FACTORY_RESET`.
 
-The copy has no `origin` remote, so nothing can be pushed into ESP32_LED_matrix's GitHub
-repo by mistake. To publish it, create an empty repo on github.com and add it as `origin`.
+The copy has its own GitHub repo as `origin` (github.com/nhuythuy/ESP32C3_LCD_LED_matrix_AHT10),
+so nothing can be pushed into ESP32_LED_matrix's repo by mistake.
 
 ## What it shows
 
@@ -22,7 +22,8 @@ repo by mistake. To publish it, create an empty repo on github.com and add it as
 - **Auto** (preset 10, the boot preset): a playlist cycling through
   - **Date** (5 s): DD | MM | YY: amber | magenta | cyan;
   - **Time** (5 s): HH | MM | SS: green | blue | yellow. Each page leads with its own
-    colour (amber, green), so the date can't be mistaken for the time;
+    colour (amber, green), so the date can't be mistaken for the time. Both are drawn in
+    the weather page's 4×7 digits, standing still: see [Date and time](#date-and-time);
   - **Weather** (5 s): on the left panel an icon for the next hour's forecast (sun or
     moon, partly cloudy, cloud, fog, falling rain or snow, thunder); right of it the
     temperature now, e.g. `-5°`, ice blue below 0, white, yellow from 10, orange from 20;
@@ -192,6 +193,34 @@ layout: a house and the temperature for 3 s, then a drop and the humidity. The i
 percent sign are in `usermods/indoor_page/indoor_art.h` (digits are the weather page's);
 `python3 usermods/indoor_page/preview_art.py` prints both layouts.
 
+## Date and time
+
+The `clock_page` usermod draws the Date and Time pages (presets 11 and 12, black canvases)
+in the 4×7 digits of the weather and indoor pages, much larger than Scrolling Text's
+3×5 font. Each pair is 9 columns, with 2 blank columns between pairs: 3 × 9 + 2 × 2 = 31 of
+the 32 columns, so nothing has to scroll.
+
+```
+.AA...AA......B..BB....CC...CC..     22 40 08: green | blue | yellow
+A..A.A..A....BB.B..B..C..C.C..C.
+...A....A...B.B.B..B..C..C.C..C.
+..A....A...B..B.B..B..C..C..CC..
+.A....A....BBBB.B..B..C..C.C..C.
+A....A........B.B..B..C..C.C..C.
+AAAA.AAAA.....B..BB....CC...CC..
+```
+
+Every digit has its own 4-column cell, so the pairs don't shift as the seconds tick. The
+seconds come from the same clock as the old Scrolling Text tokens, and follow WLED's 12/24 h
+setting. While the clock has no correct time the pages are skipped in the loop. Picked
+by hand, they show `-- -- --`.
+
+On a matrix narrower than 31 columns (three panels: 24×8) the six digits would not fit
+without scrolling. There the usermod draws nothing, and `setup_presets.py` saves the old
+Scrolling Text presets: one pair per panel in the 3×5 font. The app's Info page shows which
+is in use under **ClockPage**. Config → Usermods → ClockPage: enabled, date-preset,
+time-preset.
+
 ## Weather
 
 From [Open-Meteo](https://open-meteo.com) (free, no key), every 15 minutes, over plain
@@ -271,7 +300,8 @@ cd tools/matrix && python3 setup_presets.py
 ```
 
 It reads the matrix size from the board, lays the pages out along its long side, and sets
-brightness 20 on every page.
+brightness 20 on every page. On 31 or more columns Date and Time are saved as canvases for
+the `clock_page` usermod, narrower as Scrolling Text.
 
 `tools/matrix/wled_serial.py` sends any WLED JSON state command over USB serial (the first
 `/dev/ttyACM*`). It holds DTR and RTS high, so opening the port doesn't reset the board.

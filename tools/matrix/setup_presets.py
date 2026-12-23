@@ -1,10 +1,12 @@
-"""Recreate the clock presets on the board over USB serial (see ../../ESP32_LED_matrix.md).
+"""Recreate the clock presets on the board over USB serial (see ../../ESP32C3_LCD_LED_matrix_AHT10.md).
 
-   11 Date       DD | MM | YY: amber | magenta | cyan, the three pairs spread evenly along
-                 the matrix (one per panel on 24x8; 10 columns each on 32x8)
+   11 Date       DD | MM | YY: amber | magenta | cyan
    12 Time       HH | MM | SS: green | blue | yellow
                  Each field its own colour, so they read apart; each page leads with its own
                  (amber vs green), so the date can't be mistaken for the time.
+                 31 or more columns (32x8): a black canvas, and the clock_page usermod draws
+                 the pairs in the weather page's 4x7 digits, standing still. Narrower (24x8):
+                 three Scrolling Text segments in the 3x5 font, one pair per panel.
    13 Animation  stored as a raw API call, so the random effect (one of 8 non-audio 2D
                  effects, IDs 176-183) and palette (6-59) are re-rolled every time
    14 Greeting   one line of scrolling text across all the panels, 8 px font; text,
@@ -41,6 +43,9 @@ BRIGHTNESS = 20
 # Put the Indoor page in the loop (preset 16 is saved either way, to try by hand with
 # {"ps":16}). The page also skips itself while no sensor answers.
 INDOOR_IN_LOOP = True
+# Columns the clock_page usermod needs for DD MM YY / HH MM SS in its 4x7 digits without
+# scrolling (keep in step with WIDTH in usermods/clock_page/clock_page.cpp).
+BIG_CLOCK_COLS = 31
 
 
 def area(x, y, w, h):
@@ -66,6 +71,18 @@ def panels(w, h):
             for k in range(3)]
 
 
+def canvas_preset(s, pid, name, whole):
+    """One black Solid segment over the whole matrix, for a usermod to draw on."""
+    send(s, {"on": True, "bri": BRIGHTNESS, "transition": 0,
+             "seg": [dict(whole, id=0, grp=1, spc=0, of=0, on=True, bri=255, frz=False, fx=0, pal=0,
+                          col=[[0, 0, 0], [0, 0, 0], [0, 0, 0]], n=name),
+                     {"id": 1, "stop": 0}, {"id": 2, "stop": 0}]})
+    time.sleep(1.5)
+    send(s, {"psave": pid, "n": name, "ib": True, "sb": True})
+    time.sleep(2.5)  # state presets are saved asynchronously
+    print("saved", pid, name)
+
+
 def text_preset(s, pid, name, tokens, cols, boxes):
     send(s, {"on": True, "bri": BRIGHTNESS, "transition": 0,
              "seg": [text_seg(k, boxes[k], tokens[k], cols[k]) for k in range(3)]})
@@ -82,8 +99,12 @@ def main():
     print(f"matrix {w}x{h}:", "panels side by side" if w > h else "panels stacked")
     boxes, whole = panels(w, h), area(0, 0, w, h)
 
-    text_preset(s, 11, "Date", ["#DD0", "#MO0", "#YY"], DATE_COLORS, boxes)
-    text_preset(s, 12, "Time", ["#HH0", "#MM0", "#SS0"], TIME_COLORS, boxes)
+    if w > h and w >= BIG_CLOCK_COLS:
+        canvas_preset(s, 11, "Date", whole)   # the clock_page usermod draws on these
+        canvas_preset(s, 12, "Time", whole)
+    else:
+        text_preset(s, 11, "Date", ["#DD0", "#MO0", "#YY"], DATE_COLORS, boxes)
+        text_preset(s, 12, "Time", ["#HH0", "#MM0", "#SS0"], TIME_COLORS, boxes)
 
     send(s, {"psave": 13, "n": "Animation", "o": True, "on": True, "bri": BRIGHTNESS, "transition": 0,
              "seg": [dict(whole, id=0, grp=1, spc=0, of=0, on=True, bri=255, frz=False,
@@ -105,17 +126,9 @@ def main():
     time.sleep(2.5)
     print("saved 14 Greeting")
 
-    # Weather and Indoor pages: one black Solid segment over the whole matrix, for the
-    # usermod to draw on.
-    for pid, name in ((15, "Weather"), (16, "Indoor")):
-        send(s, {"on": True, "bri": BRIGHTNESS, "transition": 0,
-                 "seg": [dict(whole, id=0, grp=1, spc=0, of=0, on=True, bri=255, frz=False, fx=0, pal=0,
-                              col=[[0, 0, 0], [0, 0, 0], [0, 0, 0]], n=name),
-                         {"id": 1, "stop": 0}, {"id": 2, "stop": 0}]})
-        time.sleep(1.5)
-        send(s, {"psave": pid, "n": name, "ib": True, "sb": True})
-        time.sleep(2.5)
-        print("saved", pid, name)
+    # Weather and Indoor pages: canvases for their usermods.
+    canvas_preset(s, 15, "Weather", whole)
+    canvas_preset(s, 16, "Indoor", whole)
 
     # 14's duration is only a cap: the usermod moves on once the text has scrolled through.
     # 16 shows both values at once from 32 columns; narrower, it needs 6 s: 3 s of
