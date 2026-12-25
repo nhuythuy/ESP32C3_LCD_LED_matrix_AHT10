@@ -1,15 +1,19 @@
 # ESP32C3_LCD_LED_matrix_AHT10
 
-WLED v16.0.1 on an ESP32-C3 board with a 0.42" 72×40 OLED, driving four 8×8 WS2812B panels
-side by side (32 wide × 8 tall), with an AHT10 temperature/humidity sensor. Controlled from
-the WLED app on a phone, or over USB serial.
+WLED v16.0.1 on an ESP32-C3 board with a 0.42" 72×40 OLED, driving 8×8 WS2812B panels side
+by side, with an AHT10 temperature/humidity sensor. Controlled from the WLED app on a phone,
+or over USB serial.
+
+One firmware runs two boards (see [Two boards, one firmware](#two-boards-one-firmware)):
+the first with four panels (32×8), and the classic ESP32_LED_matrix's three panels (24×8)
+with its radar, once its ESP32 is replaced by a C3.
 
 It is a copy of [ESP32_LED_matrix](../ESP32_LED_matrix) (classic ESP32, three panels, made
 2026-12-23 from its `indoor-page` branch), adapted to this board. The rest of this
 repository is upstream WLED (`upstream` = github.com/wled/WLED). Local changes are this
 file, `PINS_AND_BUTTONS.md`, `platformio_override.ini`, the usermods `season_greeting`,
 `weather_page`, `indoor_page`, `clock_page`, `moon_page`, `new_year`, `auto_return`,
-`wifi_keeper`, `oled_status`, `matrix_layout` (and `presence_indicator`, not built here) in `usermods/`, `tools/matrix/`, and one patch to
+`wifi_keeper`, `oled_status`, `matrix_layout`, `presence_indicator` in `usermods/`, `tools/matrix/`, and one patch to
 WLED itself: `wled00/button.cpp`, behind `WLED_DISABLE_BUTTON_FACTORY_RESET`.
 
 The copy has its own GitHub repo as `origin` (github.com/nhuythuy/ESP32C3_LCD_LED_matrix_AHT10),
@@ -45,6 +49,9 @@ so nothing can be pushed into ESP32_LED_matrix's repo by mistake.
   panels go back to the Auto cycle 10 minutes after the last change (every change
   restarts the 10 minutes). Panels switched off stay off; switching them on starts the
   10 minutes.
+- **Presence**: on a board with the radar, the four corner LEDs light green while
+  someone is there, on top of any page: see [Presence (radar)](#presence-radar). Without
+  the radar, nothing.
 
 Time comes from NTP, time zone CET/CEST (both set by the build). Until the clock has the
 correct time (just after boot, or without internet) the Date, Time and Moon pages are skipped,
@@ -74,28 +81,34 @@ A one-page manual of the pins and buttons is in [PINS_AND_BUTTONS.md](PINS_AND_B
 | 10 | WS2812B data in, panel 0 (left) → 1 → 2 → 3. The board's last free pin (see below). |
 | 5 / 6 | I2C SDA / SCL: the OLED (0x3C, on the board) and the AHT10 (0x38). These are WLED's global I2C pins (Config → Usermods, top). |
 | 9 | BOOT button = WLED button #0 (see below). |
+| 4 | Radar OUT, if fitted (3.3 V high = present), wired directly, no divider: see [Presence (radar)](#presence-radar). |
+| 3 | Loop button, if fitted: pin → button → GND, then `{"AutoReturn":{"pin":3}}` once (saved). |
 | 8 | The board's own LED (active low); unused. |
 | 18 / 19 | USB (serial and flashing). |
 
-All panels: 1st LED bottom-left, vertical columns, not serpentine. X offsets 0 / 8 / 16 / 24.
-The `matrix_layout` usermod sets this layout on the first boot, so there's nothing to fill
-in. After that, Config → 2D Configuration rules.
+All panels: 1st LED bottom-left, vertical columns, not serpentine. X offsets 0 / 8 / 16 / 24
+(on three panels 0 / 8 / 16). The `matrix_layout` usermod sets this layout on the first boot,
+for four panels, so there's nothing to fill in; `{"Matrix":{"panels":3}}` makes it three
+(see [Two boards, one firmware](#two-boards-one-firmware)). After that, Config → 2D
+Configuration rules.
 
 **What moved from the classic-ESP32 build, and why:**
 
-- **The loop button (GPIO12) is gone.** GPIO12–17 are the ESP32-C3's flash pins, so the
-  `auto_return` usermod's button is off (`AUTO_RETURN_PIN=-1`). Back-to-Auto after
-  10 minutes still works. To have the button again, wire one from **GPIO3** to GND and set
-  `{"AutoReturn":{"pin":3}}`. GPIO3 is one of the C3's deep-sleep wake pins, and the other C3
-  projects keep it for a button.
-- **The radar (GPIO27) is gone**: the C3 has no GPIO27. `presence_indicator` isn't built.
+- **The loop button moved from GPIO12 to GPIO3**, and is off until set. GPIO12–17 are the
+  ESP32-C3's flash pins, so the `auto_return` usermod's button is off by default
+  (`AUTO_RETURN_PIN=-1`): an input with no button on it picks up phantom presses. Back-to-Auto
+  after 10 minutes works either way. On a board with the button, wire it from **GPIO3** to GND
+  and send `{"AutoReturn":{"pin":3}}` once.
+- **The radar moved from GPIO27 to GPIO4** (the C3 has no GPIO27). It marks presence with
+  the four corner LEDs now, not the bottom row.
 - **No microphone**: `audioreactive` isn't built (its I2S pins don't exist on the C3).
 - **BOOT is GPIO9** on the C3, so WLED's button #0 is set to 9 (`BTNPIN=9`). WLED's default,
   GPIO0, is unconnected on this board. An input left floating picks up phantom presses, and
   each one would switch the panels on or off.
 
-Free pins left: GPIO0, 1, 3, 4 (ADC1 and deep-sleep wake capable, best kept for inputs), 7,
-20, 21. GPIO2 is a strapping pin.
+Free pins left: GPIO0, 1 (ADC1 and deep-sleep wake capable, best kept for inputs), 7, 20,
+21; GPIO3 and 4 too on a board without the button or the radar, but the firmware may use
+them there. GPIO2 is a strapping pin.
 
 ### Power: minimal
 
@@ -106,12 +119,13 @@ get as little as still displays:
   is the real saving: WLED's current estimate already includes the brightness.
 - **Current limit 400 mA** (`ABL_MILLIAMPS_DEFAULT=400`, LED Preferences → Maximum PSU
   Current). It's a safety cap, not the brightness control. WLED reserves 120 mA for the ESP
-  and counts 1 mA standby per LED (256 mA). If the limit is below that sum (376 mA), it
-  forces brightness to minimum and the panels look dark. 400 is just above that.
+  and counts 1 mA standby per LED (256 mA). If the limit is below that sum (376 mA; 312 mA
+  with three panels), it forces brightness to minimum and the panels look dark. 400 is just
+  above that, and is kept on both boards.
 - **Night mode** (brightness 8) is still there, now only from JSON since there's no button:
   `{"AutoReturn":{"night":true}}` / `false`.
 - **Standby draw.** WS2812B LEDs draw ~1 mA each even when black: ~0.25 A for the 256, at
-  any brightness, whenever the panels have power. Only switching the panels' 5 V off (a
+  any brightness (~0.19 A for 192 on three panels), whenever the panels have power. Only switching the panels' 5 V off (a
   MOSFET or relay) removes that.
 
 Don't raise the limit or the brightness much while the panels run off USB (500 mA for
@@ -143,7 +157,65 @@ WiFi transmit power starts at 8.5 dBm (WLED's C3 default with `LOLIN_WIFI_FIX`) 
 2. Give it a WiFi network over USB: `python3 tools/matrix/wifi_serial.py <SSID>` asks for
    the password at a hidden prompt. (WLED's own way, its setup access point **WLED-AP**,
    password `wled1234`, 4.3.2.1, is hard to join on this board, see WiFi.)
-3. Make the presets over USB (below). The matrix then runs the Auto cycle.
+3. On the three-panel board only: `python3 tools/matrix/wled_serial.py '{"Matrix":{"panels":3}}'`
+   (and `'{"AutoReturn":{"pin":3}}'` if its loop button is wired).
+4. Make the presets over USB (below). The matrix then runs the Auto cycle.
+
+## Two boards, one firmware
+
+| | Four panels | Three panels |
+|---|---|---|
+| Matrix | 32×8, 256 LEDs | 24×8, 192 LEDs |
+| Radar on GPIO4 | none | yes: green corners while someone is there |
+| Loop button on GPIO3 | none | optional |
+| One-time setting | none (the build's default) | `{"Matrix":{"panels":3}}` |
+
+Both are flashed with the same `pio run -e esp32c3_matrix -t upload`. What differs is either
+found by the firmware or set once and kept on the board:
+
+- **Panels: set once.** The panel count can't be detected: WS2812B data only flows one way,
+  so nothing tells the board how many LEDs are on the line. `{"Matrix":{"panels":N}}` sets
+  the LED count (64 per panel) and the 2D layout in one go and saves them in cfg.json, which
+  a firmware upload (USB or OTA) leaves alone. Only a flash erase brings back the build's
+  four. Run `setup_presets.py` after changing it: it reads the width from the board.
+- **Radar: found by itself.** See [Presence (radar)](#presence-radar). A board without it
+  shows nothing.
+- **Pages adapt to the width.** On 24 columns: Date and Time are Scrolling Text, one pair
+  per panel, instead of the clock_page digits (they need 31 columns); Indoor shows
+  temperature and humidity in turn, with icons, instead of side by side; Moon narrows its
+  gap (see [Moon](#moon)). The rest centre themselves.
+- **Brightness 20 and the 400 mA limit on both.** The three panels ran at brightness 90
+  on the classic ESP32; this firmware keeps the minimal-power setting.
+
+## Presence (radar)
+
+The `presence_indicator` usermod reads a radar presence sensor's OUT on **GPIO4** (Hi-Link
+LD2410 family; OUT is driven to 3.3 V while someone is there) and lights the matrix's four
+corner LEDs green meanwhile: two on the leftmost panel, two on the rightmost. It is an
+overlay, drawn after every page, so it shows on the clock, the effects and the greeting
+alike and never touches presets or brightness.
+
+Wire OUT **directly** to GPIO4, with no divider: on the classic ESP32 a divider (added for a
+5 V output that turned out to be 3.3 V) left the high level at 1–2.3 V, below the input
+threshold, and the marker flickered. The radar's VCC goes to 5V, GND to GND.
+
+Every 10 ms the pin is read once with the internal pull-up and once with the pull-down. A
+sensor drives its output, so both reads agree; a pin with nothing on it follows the pull
+and they disagree. Only a pin that has read as driven for a whole second counts as a
+sensor, and only then does a high (held 100 ms) light the corners. A radar gets there
+within a second of power-up, whether someone is there or not; a bare pin never does. So a
+board without the radar shows nothing and needs no setting, and a spike on its bare pin
+can't flash the corners. A plain pull-down wouldn't be enough: a floating input on this
+board family measured one phantom press in ~85 s, and on a bare pin the pull-down read is
+all that separates high from low. Info shows which it is: `detected for N s`,
+`nobody for N s`, or `no sensor on GPIO4`.
+
+```bash
+cd tools/matrix
+python3 wled_serial.py '{"Presence":{"test":true}}'   # corners on without a sensor
+python3 wled_serial.py '{"Presence":{"test":false}}'  # back to the sensor
+python3 wled_serial.py '{"Presence":{"pin":4}}'       # another pin (saved)
+```
 
 ## WiFi
 
@@ -250,6 +322,21 @@ Meeus's short formula), so it needs no internet; checked against the 2024 and 20
 eclipses to within 0.1°. Mirrored if WLED's latitude is south of the equator. It has its
 own page rather than a spot on the Weather page: that page already shows a moon icon on
 clear nights, and two moons side by side would read as one too many.
+
+On three panels (24 columns) the gap beside the disk narrows from 3 columns to 1 so that
+"96%" fits (8 + 1 + 15 = 24), and "100%", 4 columns wider, is shown as "100" beside the full
+disk:
+
+```
+..o@@o....TT...TT..TT..T
+.@@@@@@..T..T.T....TT.T.
+o@@@@@@o.T..T.T.......T.
+@@@@@@@o..TTT.TTT....T..
+@@@@@@@o....T.T..T..T...
+o@@@@@@o....T.T..T..T.TT
+.@@@@@@...TT...TT..T..TT
+..o@@o..................
+```
 
 ```bash
 cd tools/matrix
@@ -388,5 +475,6 @@ That is handy when the PC isn't on the board's WiFi. Don't poll it more than eve
 seconds while watching the panels: each status reply holds WLED's loop up and visibly slows
 the effects.
 
-The 2D layout can also be set over serial, e.g. after changing the number of panels:
-`python3 wled_serial.py '{"Matrix":{"panels":4}}'` (saved).
+The panel count is set over serial too, before running it on the three-panel board:
+`python3 wled_serial.py '{"Matrix":{"panels":3}}'` (LED count + 2D layout, saved; see
+[Two boards, one firmware](#two-boards-one-firmware)).

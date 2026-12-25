@@ -12,8 +12,15 @@
 // of WLED's 128: the panels run off USB, and until the presets exist WLED lights all of
 // them in its warm orange.
 //
+// One firmware drives both matrices -- 4 panels (32x8) and 3 panels (24x8). The panel count
+// can't be detected: WS2812B data only flows one way, so nothing tells the board how many
+// LEDs hang on the line. It is set once per board instead, and it lives in cfg.json, which a
+// firmware upload (USB or OTA) leaves alone; only a flash erase brings back MATRIX_PANELS.
+//
 // JSON state (works over USB serial, for when the PC isn't on the board's WiFi):
-//   {"Matrix":{"panels":4}}   lay out this many panels side by side now; saved
+//   {"Matrix":{"panels":3}}   this many panels side by side: sets the LED count (64 a panel)
+//                             and the 2D layout, now; saved. Then run setup_presets.py, which
+//                             lays the pages out for the new width.
 
 #include "wled.h"
 
@@ -23,6 +30,8 @@
 #ifndef MATRIX_FIRST_BRI
   #define MATRIX_FIRST_BRI 20
 #endif
+
+constexpr uint16_t PANEL_LEDS = 64;  // 8x8
 
 class MatrixLayout : public Usermod {
   private:
@@ -57,6 +66,23 @@ class MatrixLayout : public Usermod {
       configNeedsWrite = true;
     }
 
+    // Sets the strip's LED count when it is the board's one digital output, as saving the LED
+    // settings page does: the strip is rebuilt at the end of this loop pass (wled.cpp).
+    // Returns true if a rebuild was queued.
+    static bool resizeStrip(uint16_t len) {
+      if (BusManager::getNumBusses() != 1) return false;  // several outputs: the settings page's job
+      const Bus *b = BusManager::getBus(0);
+      if (!b || !b->isDigital() || b->getLength() == len) return false;
+      uint8_t pins[OUTPUT_MAX_PINS] = {255, 255, 255, 255, 255};
+      b->getPins(pins);
+      busConfigs.clear();
+      busConfigs.emplace_back(b->getType(), pins, b->getStart(), len, b->getColorOrder(), b->isReversed(),
+                              b->skippedLeds(), b->getAutoWhiteMode(), b->getFrequency(),
+                              b->getLEDCurrent(), b->getMaxCurrent(), b->getDriverType(), b->getCustomText());
+      doInitBusses = true;
+      return true;
+    }
+
   public:
     void setup() override {
       if (applied) return;
@@ -74,7 +100,9 @@ class MatrixLayout : public Usermod {
     }
 
     void loop() override {
-      if (!pending) return;
+      if (!pending || doInitBusses) return;  // a strip rebuild is due: wait for it
+      // LED count first; the layout on a later pass, once the strip has been rebuilt with it.
+      if (resizeStrip(constrain(pending, 1, WLED_MAX_PANELS) * PANEL_LEDS)) return;
       layOut(pending);
       pending = 0;
     }
@@ -87,6 +115,7 @@ class MatrixLayout : public Usermod {
       String s;
       s += strip.panel.size(); s += F(" panels, ");
       s += Segment::maxWidth; s += 'x'; s += Segment::maxHeight;
+      s += F(", "); s += strip.getLength(); s += F(" LEDs");
       info.add(s);
     }
 

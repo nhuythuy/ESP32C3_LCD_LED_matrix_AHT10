@@ -3,6 +3,10 @@
 // Draws the "Moon" page (preset 17): the Moon as it looks tonight, 8x8 pixels, and how much
 // of it is lit, e.g. "(disk) 97%". It follows the weather page in the loop.
 //
+// It fits 32 or 24 columns: the gap beside the disk is 3 columns where there is room and
+// narrows to 1 on 24, where "97%" needs 8 + 1 + 15 = 24 columns; "100%", 4 columns wider
+// still, is shown there as "100". With the panels stacked 8 wide, the disk alone.
+//
 // The phase is computed from the clock (moon_phase.h), so it needs no internet, only the
 // correct time: until the clock has it, the page is skipped in the loop, like the date and
 // time pages.
@@ -24,8 +28,14 @@
 
 namespace {
 
-constexpr int DISK = 8;  // the disk's size in pixels: the matrix's height
-constexpr int GAP  = 3;  // blank columns between the disk and the number
+constexpr int DISK    = 8;  // the disk's size in pixels: the matrix's height
+constexpr int GAP_MAX = 3;  // blank columns between the disk and the number, given the room
+constexpr int GAP_MIN = 1;  // ... and as few as this when there is not (24 columns)
+
+// The layouts to try, widest first; the first that fits is drawn, and if none does, the
+// disk alone.
+struct Layout { int gap; bool percent; };
+constexpr Layout LAYOUTS[] = {{GAP_MAX, true}, {GAP_MIN, true}, {GAP_MAX, false}, {GAP_MIN, false}};
 
 constexpr uint8_t LIT[3]    = {255, 220, 140};  // sunlit: pale yellow
 constexpr uint8_t SHADOW[3] = { 40,  40,  60};  // unlit: faint grey-blue (still level 1 at bri 20)
@@ -139,24 +149,29 @@ class MoonPage : public Usermod {
       const int pct = constrain(int(lroundf(p.lit * 100)), 0, 100);
       char text[4];
       snprintf(text, sizeof(text), "%d", pct);
-      int textW = strlen(indoor::PERCENT[0]);
-      for (const char *c = text; *c; c++) textW += strlen(wx::DIGITS[*c - '0'][0]) + 1;
+      int digitsW = 0;  // the digits with a blank column after each
+      for (const char *c = text; *c; c++) digitsW += strlen(wx::DIGITS[*c - '0'][0]) + 1;
 
-      const int  w = Segment::maxWidth, h = Segment::maxHeight;
-      const bool withText = DISK + GAP + textW <= w;  // too narrow: the disk alone
-      int x = (w - (withText ? DISK + GAP + textW : DISK)) / 2;
+      const int w = Segment::maxWidth, h = Segment::maxHeight;
+      const Layout *fit = nullptr;
+      int textW = 0;
+      for (const Layout &l : LAYOUTS) {
+        textW = l.percent ? digitsW + int(strlen(indoor::PERCENT[0])) : digitsW - 1;
+        if (DISK + l.gap + textW <= w) { fit = &l; break; }
+      }
+      int x = (w - (fit ? DISK + fit->gap + textW : DISK)) / 2;
       const int y0 = max(0, (h - DISK) / 2);
       for (int y = 0; y < DISK; y++)
         for (int dx = 0; dx < DISK; dx++)
           if (diskCol[y * DISK + dx]) strip.setPixelColorXY(x + dx, y0 + y, diskCol[y * DISK + dx]);
-      if (!withText) return;
-      x += DISK + GAP;
+      if (!fit) return;
+      x += DISK + fit->gap;
       for (const char *c = text; *c; c++) {
         const char *const *g = wx::DIGITS[*c - '0'];
         drawRows(g, x, wx::DIGIT_ROWS, COL_TEXT);
         x += strlen(g[0]) + 1;
       }
-      drawRows(indoor::PERCENT, x, indoor::PERCENT_ROWS, COL_TEXT);
+      if (fit->percent) drawRows(indoor::PERCENT, x, indoor::PERCENT_ROWS, COL_TEXT);
     }
 
     void addToJsonInfo(JsonObject& root) override {

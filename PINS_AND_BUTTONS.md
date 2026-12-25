@@ -7,20 +7,21 @@ A short manual. The full project notes are in
 
 | GPIO | Connected to | Notes |
 |------|--------------|-------|
-| 10 | WS2812B panel data in | Four panels side by side: panel 0 on the left → 1 → 2 → 3 (32×8). |
+| 10 | WS2812B panel data in | Panels side by side, panel 0 on the left: four (32×8) or three (24×8). Three needs `{"Matrix":{"panels":3}}` once. |
 | 5 | I2C SDA: OLED (on the board) + AHT10 SDA | The AHT10 shares the OLED's bus. |
 | 6 | I2C SCL: OLED (on the board) + AHT10 SCL | |
 | 9 | BOOT button on the board | WLED button #0. |
+| 4 | Radar OUT (if fitted) | Directly, no divider. Lights the four corners green while someone is there. Radar VCC → 5V. |
+| 3 | Loop button (if fitted) → GND | Then `{"AutoReturn":{"pin":3}}` once. |
 | 8 | The board's own LED | Unused. |
 | 3V3 / GND | AHT10 VIN / GND | Mount the sensor away from the board and panels, which warm it. |
-| 5V / GND | Panels' power | All of it comes from one PC USB port. |
+| 5V / GND | Panels' power (and the radar's) | All of it comes from one PC USB port. |
 
-Free: GPIO0, 1, 3, 4, 7, 20, 21. GPIO3 is the one to use if the loop button comes back
-(pin → button → GND). Never use GPIO12–17: those are the flash pins.
+Free: GPIO0, 1, 7, 20, 21. Never use GPIO12–17: those are the flash pins.
 
 Power: the panels run at **brightness 20** with WLED's current limit at **400 mA**.
 
-- Don't set the limit below about 380 mA, or the panels go dark.
+- Don't set the limit below about 380 mA (320 mA with three panels), or the panels go dark.
 - Don't raise either much while the panels run from USB.
 
 ## BOOT button (GPIO9, on the board)
@@ -34,8 +35,12 @@ Power: the panels run at **brightness 20** with WLED's current limit at **400 mA
 Holding the BOOT button longer does **not** factory-reset this build. To reset on purpose, use
 Settings → Security & Updates.
 
-There is no loop button on this board yet. Night mode is a JSON command for now:
-`python3 tools/matrix/wled_serial.py '{"AutoReturn":{"night":true}}'` (`false` ends it).
+## Loop button (GPIO3, if fitted)
+
+A short press goes back to the Auto cycle at normal brightness; holding it 1 s dims
+everything to night mode until the next short press. Without the button, night mode is a
+JSON command: `python3 tools/matrix/wled_serial.py '{"AutoReturn":{"night":true}}'`
+(`false` ends it).
 
 ## What happens on its own
 
