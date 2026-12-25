@@ -74,7 +74,8 @@ Config → Usermods → OLED: enabled, flip (rotate 180°), page-s (seconds per 
 
 ## Hardware and pins
 
-A one-page manual of the pins and buttons is in [PINS_AND_BUTTONS.md](PINS_AND_BUTTONS.md).
+A one-page manual of the pins and buttons is in [PINS_AND_BUTTONS.md](PINS_AND_BUTTONS.md), and a
+drawing of all the wiring in [WIRING.svg](WIRING.svg).
 
 | GPIO | Use |
 |------|-----|

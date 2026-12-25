@@ -5,6 +5,8 @@ A short manual. The full project notes are in
 
 ## Wiring (ESP32-C3 board with the 0.42" OLED)
 
+![Wiring of the board, panels, AHT10, presence sensor and loop button](WIRING.svg)
+
 | GPIO | Connected to | Notes |
 |------|--------------|-------|
 | 10 | WS2812B panel data in | Panels side by side, panel 0 on the left: four (32×8) or three (24×8). Three needs `{"Matrix":{"panels":3}}` once. |
