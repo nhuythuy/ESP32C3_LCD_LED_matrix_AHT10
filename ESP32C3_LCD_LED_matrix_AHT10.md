@@ -8,8 +8,8 @@ It is a copy of [ESP32_LED_matrix](../ESP32_LED_matrix) (classic ESP32, three pa
 2026-12-23 from its `indoor-page` branch), adapted to this board. The rest of this
 repository is upstream WLED (`upstream` = github.com/wled/WLED). Local changes are this
 file, `PINS_AND_BUTTONS.md`, `platformio_override.ini`, the usermods `season_greeting`,
-`weather_page`, `indoor_page`, `clock_page`, `auto_return`, `wifi_keeper`, `oled_status`,
-`matrix_layout` (and `presence_indicator`, not built here) in `usermods/`, `tools/matrix/`, and one patch to
+`weather_page`, `indoor_page`, `clock_page`, `moon_page`, `new_year`, `auto_return`,
+`wifi_keeper`, `oled_status`, `matrix_layout` (and `presence_indicator`, not built here) in `usermods/`, `tools/matrix/`, and one patch to
 WLED itself: `wled00/button.cpp`, behind `WLED_DISABLE_BUTTON_FACTORY_RESET`.
 
 The copy has its own GitHub repo as `origin` (github.com/nhuythuy/ESP32C3_LCD_LED_matrix_AHT10),
@@ -27,6 +27,8 @@ so nothing can be pushed into ESP32_LED_matrix's repo by mistake.
   - **Weather** (5 s): on the left panel an icon for the next hour's forecast (sun or
     moon, partly cloudy, cloud, fog, falling rain or snow, thunder); right of it the
     temperature now, e.g. `-5°`, ice blue below 0, white, yellow from 10, orange from 20;
+  - **Moon** (5 s): tonight's moon, 8×8, and how much of it is lit, e.g. `97%`: see
+    [Moon](#moon);
   - **Indoor** (5 s): the AHT10's temperature and humidity side by side, e.g. `22°  45%`,
     each field its own colour: temperature orange, humidity blue;
   - **Animation** (5 s): one of 8 non-audio 2D effects (IDs 176–183) with a random
@@ -34,13 +36,16 @@ so nothing can be pushed into ESP32_LED_matrix's repo by mistake.
   - **Greeting** (~10 s): one line scrolling across all four panels in the 8 px font,
     the letters fading from one colour at the top to another at the bottom. The page
     ends when the text has scrolled through once (15 s cap).
+- **New Year**: on 31 December at 23:59:50 a 10-second countdown in big digits, then a
+  minute of fireworks with the new year over them, then back to Auto: see
+  [New Year countdown](#new-year-countdown).
 - **Back to Auto**: when someone picks an effect or another preset in the app, the
   panels go back to the Auto cycle 10 minutes after the last change (every change
   restarts the 10 minutes). Panels switched off stay off; switching them on starts the
   10 minutes.
 
 Time comes from NTP, time zone CET/CEST (both set by the build). Until the clock has the
-correct time (just after boot, or without internet) the Date and Time pages are skipped,
+correct time (just after boot, or without internet) the Date, Time and Moon pages are skipped,
 and the greeting is a plain "God Jul". The Weather page is skipped while there is no
 weather (no internet yet, or nothing new for 3 hours), and the Indoor page while the
 sensor doesn't answer (not found, or no good reading for 3 minutes).
@@ -220,6 +225,70 @@ without scrolling. There the usermod draws nothing, and `setup_presets.py` saves
 Scrolling Text presets: one pair per panel in the 3×5 font. The app's Info page shows which
 is in use under **ClockPage**. Config → Usermods → ClockPage: enabled, date-preset,
 time-preset.
+
+## Moon
+
+The `moon_page` usermod draws preset 17: the moon as it looks tonight, with its lit part
+pale yellow and its dark part a faint grey-blue (so the disk shows even at new moon), and
+the lit fraction beside it:
+
+```
+.....o@@o......TT..TTTT.TT..T...     25 Dec 2026: 97 %, waning
+....@@@@@@....T..T....T.TT.T....     (lit on the left, as seen
+...o@@@@@@o...T..T....T....T....      from the northern hemisphere)
+...@@@@@@@o....TTT...T....T.....
+...@@@@@@@o......T..T....T......
+...o@@@@@@o......T..T....T.TT...
+....@@@@@@.....TT...T...T..TT...
+.....o@@o.......................
+```
+
+The phase is computed on the board from the clock (`usermods/moon_page/moon_phase.h`,
+Meeus's short formula), so it needs no internet; checked against the 2024 and 2026
+eclipses to within 0.1°. Mirrored if WLED's latitude is south of the equator. It has its
+own page rather than a spot on the Weather page: that page already shows a moon icon on
+clear nights, and two moons side by side would read as one too many.
+
+```bash
+cd tools/matrix
+python3 wled_serial.py '{"ps":17}'                 # show the page by hand
+python3 wled_serial.py '{"Moon":{"elong":90}}'     # another phase: 0 new, 90 first quarter,
+python3 wled_serial.py '{"Moon":{"elong":-1}}'     #   180 full, 270 last; -1 back to tonight
+```
+
+Check the formula on the PC after changing it:
+
+```bash
+cd usermods/moon_page
+g++ -std=c++17 -Wall -o /tmp/moon_test test_moon.cpp && /tmp/moon_test
+```
+
+## New Year countdown
+
+The `new_year` usermod, on 31 December:
+
+- **23:59:50–midnight**: 10 to 1 in big digits, gold, the last three red, each flaring up
+  as its second starts and fading through it, over a bar on the bottom row that shrinks to
+  nothing at midnight (preset 18, a black canvas).
+- **Midnight**: WLED's PS Fireworks (preset 19) for a minute, with the new year in gold
+  digits, outlined in black, over them for the first 10 s.
+- **Then** back to the boot preset, Auto.
+
+It runs only with the correct time and the panels on; switched off, they stay off. PS
+Fireworks is made for tall matrices: at its default fuse most rockets would burst above
+the top of 8 rows, so preset 19 uses a short fuse (custom1 18) that bursts them 2–6 rows
+up. Tune it in the app (effect sliders), then save preset 19 again.
+
+Rehearse it any day; it goes back to Auto by itself afterwards:
+
+```bash
+cd tools/matrix
+python3 wled_serial.py '{"NewYear":{"test":true}}'    # the whole show, now
+python3 wled_serial.py '{"NewYear":{"test":false}}'   # stop it early
+```
+
+Config → Usermods → NewYear: enabled, countdown-preset, fireworks-preset, fireworks-s
+(seconds of fireworks, default 60).
 
 ## Weather
 

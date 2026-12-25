@@ -1,0 +1,7 @@
+{
+  "name": "moon_page",
+  "build": {
+    "libArchive": false,
+    "srcFilter": ["+<*.cpp>", "-<test_moon.cpp>"]
+  }
+}

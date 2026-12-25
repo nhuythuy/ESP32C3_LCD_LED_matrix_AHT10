@@ -15,9 +15,15 @@
                  the temperature now on top of it
    16 Indoor     a black canvas for the indoor_page usermod: temperature and humidity from
                  the AHT10, side by side on 32x8 (in turn, 3 s each, on 24x8)
-   10 Auto       playlist 11 -> 12 -> 15 -> 16 -> 13 (5 s each) -> 14 (one full scroll,
-                 ~10 s; 15 s cap), forever; made the boot preset. 16 follows 15: indoors
-                 right after outdoors (6 s on 24x8, to show both values).
+   17 Moon       a black canvas for the moon_page usermod: tonight's moon and how much of
+                 it is lit, e.g. 97%
+   18 Countdown  a black canvas for the new_year usermod's 10 s countdown to midnight on
+                 31 December (not in the loop: the usermod applies it)
+   19 Fireworks  WLED's PS Fireworks, rockets bursting inside the 8 rows; the new_year
+                 usermod shows it for a minute after midnight (not in the loop)
+   10 Auto       playlist 11 -> 12 -> 15 -> 17 -> 16 -> 13 (5 s each) -> 14 (one full
+                 scroll, ~10 s; 15 s cap), forever; made the boot preset. The sky outside
+                 (weather, then moon) and then indoors (6 s on 24x8, to show both values).
 
 The panels are 8x8 and laid out along the matrix's long side, read from the board: side
 by side (32x8 on this ESP32-C3 build, 24x8 on the classic-ESP32 one) or stacked.
@@ -126,17 +132,34 @@ def main():
     time.sleep(2.5)
     print("saved 14 Greeting")
 
-    # Weather and Indoor pages: canvases for their usermods.
+    # Weather, Indoor, Moon and Countdown pages: canvases for their usermods.
     canvas_preset(s, 15, "Weather", whole)
     canvas_preset(s, 16, "Indoor", whole)
+    canvas_preset(s, 17, "Moon", whole)
+    canvas_preset(s, 18, "Countdown", whole)
+
+    # Fireworks after midnight on New Year's Eve. PS Fireworks is made for tall matrices:
+    # with its default fuse (custom1 40) the rockets climb 5-11 rows before they burst, most
+    # of them above the top of 8 rows. Fuse 18 bursts them 2-6 rows up. Speed 255: as many
+    # rockets as it has (8), launched most often; intensity 30: bursts small enough to stay
+    # mostly on the panels; custom2 100: a little motion blur for trails.
+    send(s, {"on": True, "bri": BRIGHTNESS, "transition": 0,
+             "seg": [dict(whole, id=0, grp=1, spc=0, of=0, on=True, bri=255, frz=False, fx=189,
+                          sx=255, ix=30, c1=18, c2=100, c3=12, o1=False, o2=False, o3=False, pal=11,
+                          rev=False, rY=False, mi=False, mY=False, n="Fireworks"),
+                     {"id": 1, "stop": 0}, {"id": 2, "stop": 0}]})
+    time.sleep(1.5)
+    send(s, {"psave": 19, "n": "Fireworks", "ib": True, "sb": True})
+    time.sleep(2.5)
+    print("saved 19 Fireworks")
 
     # 14's duration is only a cap: the usermod moves on once the text has scrolled through.
     # 16 shows both values at once from 32 columns; narrower, it needs 6 s: 3 s of
     # temperature, then 3 s of humidity.
-    pages, durs = [11, 12, 15, 13, 14], [50, 50, 50, 50, 150]
+    pages, durs = [11, 12, 15, 17, 13, 14], [50, 50, 50, 50, 50, 150]
     if INDOOR_IN_LOOP:
-        pages.insert(3, 16)
-        durs.insert(3, 50 if max(w, h) >= 32 else 60)
+        pages.insert(4, 16)  # after the moon
+        durs.insert(4, 50 if max(w, h) >= 32 else 60)
     send(s, {"psave": 10, "n": "Auto", "o": True, "on": True, "bootps": 10,
              "playlist": {"ps": pages, "dur": durs,
                           "transition": [0] * len(pages), "repeat": 0, "end": 0, "r": False}})
