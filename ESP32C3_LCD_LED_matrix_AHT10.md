@@ -270,14 +270,18 @@ The `new_year` usermod, on 31 December:
 - **23:59:50–midnight**: 10 to 1 in big digits, gold, the last three red, each flaring up
   as its second starts and fading through it, over a bar on the bottom row that shrinks to
   nothing at midnight (preset 18, a black canvas).
-- **Midnight**: WLED's PS Fireworks (preset 19) for a minute, with the new year in gold
-  digits, outlined in black, over them for the first 10 s.
+- **Midnight**: a minute of fireworks, with the new year in gold digits, outlined in black,
+  over them for the first 10 s. Rockets (one bright pixel with a trail) rise from the
+  bottom row and burst 4–6 rows up into 14–20 sparks of one or two colours, which fly
+  apart, fall and fade within about a second; a new one every 0.25–0.9 s, faster in the
+  last 8 s.
 - **Then** back to the boot preset, Auto.
 
-It runs only with the correct time and the panels on; switched off, they stay off. PS
-Fireworks is made for tall matrices: at its default fuse most rockets would burst above
-the top of 8 rows, so preset 19 uses a short fuse (custom1 18) that bursts them 2–6 rows
-up. Tune it in the app (effect sliders), then save preset 19 again.
+It runs only with the correct time and the panels on; switched off, they stay off, also
+when switched off during the show. The fireworks are drawn by the usermod, for 8 rows.
+WLED's own PS Fireworks was tried first: on this panel its bursts came out as blobs, and
+its first rockets launch ~12 s apart, which left most of the minute dark. The look is set
+by the constants at the top of `usermods/new_year/new_year.cpp`.
 
 Rehearse it any day; it goes back to Auto by itself afterwards:
 
@@ -287,8 +291,8 @@ python3 wled_serial.py '{"NewYear":{"test":true}}'    # the whole show, now
 python3 wled_serial.py '{"NewYear":{"test":false}}'   # stop it early
 ```
 
-Config → Usermods → NewYear: enabled, countdown-preset, fireworks-preset, fireworks-s
-(seconds of fireworks, default 60).
+Config → Usermods → NewYear: enabled, preset (the canvas, 18), fireworks-s (seconds of
+fireworks, default 60).
 
 ## Weather
 

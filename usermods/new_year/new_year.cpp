@@ -3,21 +3,25 @@
 // 31 December, 23:59:50: the panels count down the last ten seconds, 10 to 1, in the weather
 // page's big digits -- gold, the last three red, each flaring up as its second starts and
 // fading through it -- over a bar on the bottom row that shrinks to nothing at midnight.
-// At midnight: fireworks (preset 19, WLED's "PS Fireworks") for a minute (fireworks-s),
-// with the new year in big digits over them for the first 10 s; then back to the boot
-// preset (Auto).
+// At midnight: a minute of fireworks (fireworks-s), with the new year in big digits over
+// them for the first 10 s; then back to the boot preset (Auto).
+//
+// The fireworks are drawn here, for a panel only 8 rows tall: a rocket is one bright pixel
+// with a short trail, rising from the bottom row, that bursts 4-6 rows up into 14-20 sparks
+// of one or two colours; they fly apart, fall and fade within about a second. A new rocket
+// every 0.25-0.9 s from the first second, faster in the last 8 s. (WLED's PS Fireworks was
+// tried first: on 8 rows its bursts are blobs, and it launches its first rockets ~12 s
+// apart, which left most of the minute dark.)
 //
 // It runs only while the clock has the correct time and the panels are on: switched off,
-// they stay off. It interrupts whatever is showing; a page picked in the app during that
-// minute gives way to Auto at the end, as auto_return would do 10 minutes later anyway.
+// they stay off, and switching them off during the show also keeps them off afterwards. It
+// interrupts whatever is showing; a page picked in the app during that minute gives way to
+// Auto at the end, as auto_return would do 10 minutes later anyway.
 //
-// The countdown page is a black canvas (preset 18). The mod clears the frame before drawing,
-// so the countdown shows even if that preset is missing. PS Fireworks sizes its rockets for
-// tall matrices; preset 19's short fuse (custom1 18) makes them burst 2-6 rows up, inside
-// the 8 rows (see tools/matrix/setup_presets.py).
+// Both parts are drawn on a black canvas (preset 18, "Countdown"). The mod clears the frame
+// before drawing, so it also works if that preset is missing.
 //
-// Settings -> Usermods -> NewYear: enabled, countdown-preset (18), fireworks-preset (19),
-// fireworks-s (60).
+// Settings -> Usermods -> NewYear: enabled, preset (18), fireworks-s (60).
 // JSON state, to rehearse any day:
 //   {"NewYear":{"test":true}}    the whole show now: 10 s countdown, fireworks, back to Auto
 //   {"NewYear":{"test":false}}   stop it (back to Auto)
@@ -27,15 +31,37 @@
 
 namespace {
 
-constexpr int32_t  COUNT_MS = 10000;  // the countdown: the last 10 s of the year
-constexpr uint32_t YEAR_MS  = 10000;  // the new year's digits over the fireworks
+constexpr int32_t  COUNT_MS  = 10000;  // the countdown: the last 10 s of the year
+constexpr uint32_t YEAR_MS   = 10000;  // the new year's digits over the fireworks
+constexpr uint32_t FINALE_MS = 8000;   // the last part of the fireworks, launched faster
 
-constexpr uint32_t COL_COUNT = RGBW32(255, 170,   0, 0);  // gold
-constexpr uint32_t COL_LAST  = RGBW32(255,  30,   0, 0);  // red: 3, 2, 1
-constexpr uint32_t COL_BAR   = RGBW32(120,  60,   0, 0);  // dim amber
-constexpr uint32_t COL_YEAR  = RGBW32(255, 190,  40, 0);  // gold
+constexpr uint32_t COL_COUNT  = RGBW32(255, 170,   0, 0);  // gold
+constexpr uint32_t COL_LAST   = RGBW32(255,  30,   0, 0);  // red: 3, 2, 1
+constexpr uint32_t COL_BAR    = RGBW32(120,  60,   0, 0);  // dim amber
+constexpr uint32_t COL_YEAR   = RGBW32(255, 190,  40, 0);  // gold
+constexpr uint32_t COL_ROCKET = RGBW32(255, 200, 120, 0);  // warm white
 
-constexpr int MAX_W = 64;  // widest matrix the year's outline mask covers
+constexpr uint32_t BURST_COLS[] = {
+  RGBW32(255,  40,   0, 0),  // red
+  RGBW32(255, 170,   0, 0),  // gold
+  RGBW32(  0, 255,  40, 0),  // green
+  RGBW32(  0, 110, 255, 0),  // blue
+  RGBW32(255,   0, 200, 0),  // magenta
+  RGBW32(  0, 230, 230, 0),  // cyan
+  RGBW32(255, 255, 255, 0),  // white
+  RGBW32(255,  90,   0, 0),  // orange
+};
+constexpr int N_COLS = sizeof(BURST_COLS) / sizeof(BURST_COLS[0]);
+
+// Spark physics, in pixels and seconds; y grows downwards (row 0 is the top).
+constexpr float ROCKET_SPEED = 10.0f;  // rows a second, rising
+constexpr float GRAVITY      = 7.0f;   // pull on the sparks, px/s^2
+constexpr float DRAG         = 1.6f;   // share of a spark's speed lost per second
+constexpr int   MAX_SPARKS   = 120;
+constexpr int   FB_MAX       = 64 * 16;  // frame buffer for adding sparks together
+constexpr int   MAX_W        = 64;       // widest matrix the year's outline mask covers
+
+inline float rnd01() { return hw_random16() / 65536.0f; }
 
 }  // namespace
 
@@ -43,25 +69,41 @@ class NewYear : public Usermod {
   private:
     static const char _name[];
     static const char _enabled[];
-    static const char _countdownPreset[];
-    static const char _fireworksPreset[];
+    static const char _preset[];
     static const char _fireworksS[];
 
     enum class Stage : uint8_t { Idle, Countdown, Fireworks };
 
-    bool     enabled         = true;
-    uint8_t  countdownPreset = 18;
-    uint8_t  fireworksPreset = 19;
-    uint16_t fireworksS      = 60;
+    struct Spark {
+      float    x, y, vx, vy;
+      float    burstY;     // a rocket bursts on reaching this row
+      uint16_t age, life;  // ms; life 0 = free slot
+      uint32_t col;
+      bool     rocket;
+    };
+
+    bool     enabled    = true;
+    uint8_t  preset     = 18;
+    uint16_t fireworksS = 60;
 
     Stage    stage     = Stage::Idle;
     bool     test      = false;  // a rehearsal, timed by millis() instead of the clock
     uint32_t testStart = 0;      // millis() its countdown began
     uint32_t fwStart   = 0;      // millis() the fireworks began
-    uint16_t newYear   = 0;      // the year being counted in
+    uint16_t newYear   = 0;      // the year being counted in; 0 = unknown (a rehearsal without the time)
     uint16_t doneYear  = 0;      // the year whose real countdown has run
 
+    Spark    sparks[MAX_SPARKS];
+    uint32_t lastStep   = 0;     // millis() of the last physics step
+    uint32_t nextLaunch = 0;     // millis() of the next rocket
+    uint32_t fb[FB_MAX];
+
     static bool timeKnown() { return toki.getTimeSource() > TOKI_TS_BAD; }
+
+    // No strip.trigger() for the animation: WLED re-runs every active segment each frame
+    // (42 fps), the black canvas too, and draws this overlay after it. Triggering on every
+    // pass of the loop as well rendered ~126 frames a second, which on the single-core C3
+    // starved the WiFi stack: the board stopped answering over the network.
 
     // Local time to the millisecond. WLED moves localTime only once a second, so take the
     // UTC second and millisecond together from toki and add the offset. The offset is a whole
@@ -94,17 +136,17 @@ class NewYear : public Usermod {
       uint32_t sec;
       uint16_t ms;
       localNow(sec, ms);
-      newYear = year(time_t(sec)) + 1;
+      newYear = timeKnown() ? year(time_t(sec)) + 1 : 0;
       if (!test) doneYear = newYear;
       stage = Stage::Countdown;
-      if (countdownPreset) applyPreset(countdownPreset);  // applied from WLED's loop, shortly
+      if (preset) applyPreset(preset);  // applied from WLED's loop, shortly
       strip.trigger();
     }
 
     void startFireworks() {
-      stage   = Stage::Fireworks;
-      fwStart = millis();
-      if (fireworksPreset) applyPreset(fireworksPreset);
+      stage = Stage::Fireworks;
+      fwStart = lastStep = nextLaunch = millis();
+      for (Spark &s : sparks) s.life = 0;
     }
 
     // Back to the boot preset (Auto) -- unless the panels were switched off meanwhile: that
@@ -114,6 +156,113 @@ class NewYear : public Usermod {
       test  = false;
       if (bootPreset && bri) applyPreset(bootPreset);
     }
+
+    // ---- fireworks ----
+
+    Spark *freeSpark() {
+      for (Spark &s : sparks)
+        if (!s.life) return &s;
+      return nullptr;
+    }
+
+    void launch(int w, int h) {
+      Spark *r = freeSpark();
+      if (!r) return;
+      r->rocket = true;
+      r->x      = 3 + hw_random16(max(1, w - 6)) + 0.5f;
+      r->y      = h - 0.5f;
+      r->vx     = (rnd01() - 0.5f) * 1.6f;               // not quite straight up
+      r->vy     = -ROCKET_SPEED * (0.85f + 0.3f * rnd01());
+      r->burstY = 1.0f + hw_random16(3) + rnd01();       // burst in rows 1..3 (4-6 rows up)
+      r->age    = 0;
+      r->life   = 3000;                                  // safety: it bursts long before
+      r->col    = COL_ROCKET;
+    }
+
+    void burst(float x, float y) {
+      const uint32_t c1 = BURST_COLS[hw_random16(N_COLS)];
+      const uint32_t c2 = hw_random8() < 100 ? BURST_COLS[hw_random16(N_COLS)] : c1;
+      const int   n     = 14 + hw_random16(7);
+      const float speed = 5.0f + 3.0f * rnd01();  // px/s: drag stops sparks ~2-5 px out
+      const float turn  = rnd01() * 6.2832f;
+      for (int i = 0; i < n; i++) {
+        Spark *s = freeSpark();
+        if (!s) return;
+        const float a = turn + 6.2832f * i / n + (rnd01() - 0.5f) * 0.3f;
+        const float v = speed * (0.55f + 0.45f * rnd01());
+        s->rocket = false;
+        s->x = x;  s->y = y;
+        s->vx = cosf(a) * v;
+        s->vy = sinf(a) * v;
+        s->age  = 0;
+        s->life = 650 + hw_random16(600);
+        s->col  = (i & 1) ? c2 : c1;
+      }
+      Spark *f = freeSpark();  // a white flash where it burst
+      if (f) {
+        f->rocket = false;
+        f->x = x;  f->y = y;  f->vx = f->vy = 0;
+        f->age = 0;  f->life = 90;
+        f->col = RGBW32(255, 255, 255, 0);
+      }
+    }
+
+    void step(uint32_t now, int w, int h) {
+      const uint32_t dms = min(now - lastStep, uint32_t(60));  // a stalled frame: don't jump
+      lastStep = now;
+      const float dt = dms / 1000.0f;
+      if (int32_t(now - nextLaunch) >= 0) {
+        launch(w, h);
+        const bool finale = now - fwStart + FINALE_MS >= uint32_t(fireworksS) * 1000;
+        nextLaunch = now + (finale ? 120 + hw_random16(230) : 250 + hw_random16(650));
+      }
+      for (Spark &s : sparks) {
+        if (!s.life) continue;
+        s.age += dms;
+        if (s.age >= s.life) { s.life = 0; continue; }
+        if (s.rocket) {
+          s.x += s.vx * dt;
+          s.y += s.vy * dt;
+          if (s.y <= s.burstY) { s.life = 0; burst(s.x, s.y); }
+          continue;
+        }
+        s.vy += GRAVITY * dt;
+        const float keep = 1.0f - DRAG * dt;
+        s.vx *= keep;  s.vy *= keep;
+        s.x  += s.vx * dt;
+        s.y  += s.vy * dt;
+        if (s.x < -1 || s.x > w + 1 || s.y > h + 1) s.life = 0;  // off the panels
+      }
+    }
+
+    void add(int w, int h, float x, float y, uint32_t col) {
+      const int px = int(floorf(x)), py = int(floorf(y));
+      if (px < 0 || px >= w || py < 0 || py >= h) return;
+      fb[py * w + px] = color_add(fb[py * w + px], col);
+    }
+
+    void drawFireworks(uint32_t now) {
+      const int w = Segment::maxWidth, h = Segment::maxHeight;
+      if (w * h > FB_MAX) return;  // made for small panels
+      step(now, w, h);
+      for (int i = 0; i < w * h; i++) fb[i] = 0;
+      for (const Spark &s : sparks) {
+        if (!s.life) continue;
+        if (s.rocket) {
+          add(w, h, s.x, s.y, s.col);
+          add(w, h, s.x - s.vx * 0.06f, s.y + 1, color_fade(s.col, 70, true));  // trail
+          continue;
+        }
+        const float   f     = 1.0f - float(s.age) / s.life;
+        const uint8_t level = uint8_t(255 * f * f);  // fade out, quickly at the end
+        add(w, h, s.x, s.y, color_fade(s.col, level, true));
+        add(w, h, s.x - s.vx * 0.07f, s.y - s.vy * 0.07f, color_fade(s.col, level / 3, true));  // tail
+      }
+      for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) strip.setPixelColorXY(x, y, fb[y * w + x]);
+    }
+
+    // ---- digits ----
 
     // Width of `text` (digits only) in the weather page's digits, and drawing it from x in
     // rows 0..6.
@@ -181,7 +330,9 @@ class NewYear : public Usermod {
     }
 
   public:
-    void setup() override {}
+    void setup() override {
+      for (Spark &s : sparks) s.life = 0;
+    }
 
     void loop() override {
       if (!enabled) return;
@@ -200,8 +351,7 @@ class NewYear : public Usermod {
         case Stage::Countdown: {
           const int32_t ms = msToMidnight();
           if (ms <= 0) startFireworks();
-          else if (ms > COUNT_MS + 2000) finish();             // the clock jumped: call it off
-          else strip.trigger();                                // frames for the fade and the bar
+          else if (ms > COUNT_MS + 2000) finish();  // the clock jumped: call it off
           return;
         }
         case Stage::Fireworks:
@@ -212,8 +362,10 @@ class NewYear : public Usermod {
 
     void handleOverlayDraw() override {
       if (!enabled || stage == Stage::Idle || !strip.isMatrix) return;
-      if (stage == Stage::Countdown) drawCountdown();
-      else if (millis() - fwStart < YEAR_MS) drawYear();
+      if (stage == Stage::Countdown) { drawCountdown(); return; }
+      const uint32_t now = millis();
+      drawFireworks(now);
+      if (newYear && now - fwStart < YEAR_MS) drawYear();
     }
 
     void addToJsonInfo(JsonObject& root) override {
@@ -229,7 +381,9 @@ class NewYear : public Usermod {
           else if (bri == 0) s += F(" | panels off: would skip");
           break;
         case Stage::Countdown:
-          s += F("counting down to "); s += newYear; s += F(": ");
+          s += F("counting down");
+          if (newYear) { s += F(" to "); s += newYear; }
+          s += F(": ");
           s += (constrain(msToMidnight(), int32_t(1), COUNT_MS) + 999) / 1000; s += F(" s");
           break;
         case Stage::Fireworks:
@@ -257,29 +411,26 @@ class NewYear : public Usermod {
 
     void addToConfig(JsonObject& root) override {
       JsonObject top = root.createNestedObject(FPSTR(_name));
-      top[FPSTR(_enabled)]         = enabled;
-      top[FPSTR(_countdownPreset)] = countdownPreset;
-      top[FPSTR(_fireworksPreset)] = fireworksPreset;
-      top[FPSTR(_fireworksS)]      = fireworksS;
+      top[FPSTR(_enabled)]    = enabled;
+      top[FPSTR(_preset)]     = preset;
+      top[FPSTR(_fireworksS)] = fireworksS;
     }
 
     bool readFromConfig(JsonObject& root) override {
       JsonObject top = root[FPSTR(_name)];
       if (top.isNull()) return false;  // not in cfg.json yet: WLED saves the defaults
       bool complete = getJsonValue(top[FPSTR(_enabled)], enabled);
-      complete &= getJsonValue(top[FPSTR(_countdownPreset)], countdownPreset);
-      complete &= getJsonValue(top[FPSTR(_fireworksPreset)], fireworksPreset);
+      complete &= getJsonValue(top[FPSTR(_preset)], preset);
       complete &= getJsonValue(top[FPSTR(_fireworksS)], fireworksS);
-      fireworksS = constrain(fireworksS, 5, 3600);
+      fireworksS = constrain(fireworksS, 10, 3600);
       return complete;
     }
 };
 
-const char NewYear::_name[]            PROGMEM = "NewYear";
-const char NewYear::_enabled[]         PROGMEM = "enabled";
-const char NewYear::_countdownPreset[] PROGMEM = "countdown-preset";
-const char NewYear::_fireworksPreset[] PROGMEM = "fireworks-preset";
-const char NewYear::_fireworksS[]      PROGMEM = "fireworks-s";
+const char NewYear::_name[]       PROGMEM = "NewYear";
+const char NewYear::_enabled[]    PROGMEM = "enabled";
+const char NewYear::_preset[]     PROGMEM = "preset";
+const char NewYear::_fireworksS[] PROGMEM = "fireworks-s";
 
 static NewYear new_year;
 REGISTER_USERMOD(new_year);

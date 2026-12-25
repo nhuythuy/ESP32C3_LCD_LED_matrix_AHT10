@@ -17,10 +17,9 @@
                  the AHT10, side by side on 32x8 (in turn, 3 s each, on 24x8)
    17 Moon       a black canvas for the moon_page usermod: tonight's moon and how much of
                  it is lit, e.g. 97%
-   18 Countdown  a black canvas for the new_year usermod's 10 s countdown to midnight on
-                 31 December (not in the loop: the usermod applies it)
-   19 Fireworks  WLED's PS Fireworks, rockets bursting inside the 8 rows; the new_year
-                 usermod shows it for a minute after midnight (not in the loop)
+   18 Countdown  a black canvas for the new_year usermod: its 10 s countdown to midnight
+                 on 31 December and the minute of fireworks after it (not in the loop: the
+                 usermod applies it)
    10 Auto       playlist 11 -> 12 -> 15 -> 17 -> 16 -> 13 (5 s each) -> 14 (one full
                  scroll, ~10 s; 15 s cap), forever; made the boot preset. The sky outside
                  (weather, then moon) and then indoors (6 s on 24x8, to show both values).
@@ -137,21 +136,9 @@ def main():
     canvas_preset(s, 16, "Indoor", whole)
     canvas_preset(s, 17, "Moon", whole)
     canvas_preset(s, 18, "Countdown", whole)
-
-    # Fireworks after midnight on New Year's Eve. PS Fireworks is made for tall matrices:
-    # with its default fuse (custom1 40) the rockets climb 5-11 rows before they burst, most
-    # of them above the top of 8 rows. Fuse 18 bursts them 2-6 rows up. Speed 255: as many
-    # rockets as it has (8), launched most often; intensity 30: bursts small enough to stay
-    # mostly on the panels; custom2 100: a little motion blur for trails.
-    send(s, {"on": True, "bri": BRIGHTNESS, "transition": 0,
-             "seg": [dict(whole, id=0, grp=1, spc=0, of=0, on=True, bri=255, frz=False, fx=189,
-                          sx=255, ix=30, c1=18, c2=100, c3=12, o1=False, o2=False, o3=False, pal=11,
-                          rev=False, rY=False, mi=False, mY=False, n="Fireworks"),
-                     {"id": 1, "stop": 0}, {"id": 2, "stop": 0}]})
-    time.sleep(1.5)
-    send(s, {"psave": 19, "n": "Fireworks", "ib": True, "sb": True})
-    time.sleep(2.5)
-    print("saved 19 Fireworks")
+    # 19 was a PS Fireworks preset; the new_year usermod draws its own fireworks now.
+    send(s, {"pdel": 19})
+    time.sleep(1)
 
     # 14's duration is only a cap: the usermod moves on once the text has scrolled through.
     # 16 shows both values at once from 32 columns; narrower, it needs 6 s: 3 s of
