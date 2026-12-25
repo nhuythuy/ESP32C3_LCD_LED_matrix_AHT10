@@ -11,7 +11,7 @@ A short manual. The full project notes are in
 | 5 | I2C SDA: OLED (on the board) + AHT10 SDA | The AHT10 shares the OLED's bus. |
 | 6 | I2C SCL: OLED (on the board) + AHT10 SCL | |
 | 9 | BOOT button on the board | WLED button #0. |
-| 4 | Radar OUT (if fitted) | Directly, no divider. Lights the four corners green while someone is there. Radar VCC → 5V. |
+| 4 | Presence sensor OUT (if fitted): radar or SR602 PIR | Directly, no divider. Lights the four corners green while someone is there, and 30 s after. Sensor VCC → 5V. |
 | 3 | Loop button (if fitted) → GND | Then `{"AutoReturn":{"pin":3}}` once. |
 | 8 | The board's own LED | Unused. |
 | 3V3 / GND | AHT10 VIN / GND | Mount the sensor away from the board and panels, which warm it. |

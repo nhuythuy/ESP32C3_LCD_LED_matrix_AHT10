@@ -49,9 +49,9 @@ so nothing can be pushed into ESP32_LED_matrix's repo by mistake.
   panels go back to the Auto cycle 10 minutes after the last change (every change
   restarts the 10 minutes). Panels switched off stay off; switching them on starts the
   10 minutes.
-- **Presence**: on a board with the radar, the four corner LEDs light green while
-  someone is there, on top of any page: see [Presence (radar)](#presence-radar). Without
-  the radar, nothing.
+- **Presence**: on a board with a presence sensor (a radar or an SR602 PIR), the four
+  corner LEDs light green while someone is there and 30 s after, on top of any page: see
+  [Presence sensor](#presence-sensor). Without a sensor, nothing.
 
 Time comes from NTP, time zone CET/CEST (both set by the build). Until the clock has the
 correct time (just after boot, or without internet) the Date, Time and Moon pages are skipped,
@@ -81,7 +81,7 @@ A one-page manual of the pins and buttons is in [PINS_AND_BUTTONS.md](PINS_AND_B
 | 10 | WS2812B data in, panel 0 (left) → 1 → 2 → 3. The board's last free pin (see below). |
 | 5 / 6 | I2C SDA / SCL: the OLED (0x3C, on the board) and the AHT10 (0x38). These are WLED's global I2C pins (Config → Usermods, top). |
 | 9 | BOOT button = WLED button #0 (see below). |
-| 4 | Radar OUT, if fitted (3.3 V high = present), wired directly, no divider: see [Presence (radar)](#presence-radar). |
+| 4 | Presence sensor OUT, if fitted: radar or SR602 PIR (3.3 V high = someone), wired directly, no divider: see [Presence sensor](#presence-sensor). |
 | 3 | Loop button, if fitted: pin → button → GND, then `{"AutoReturn":{"pin":3}}` once (saved). |
 | 8 | The board's own LED (active low); unused. |
 | 18 / 19 | USB (serial and flashing). |
@@ -166,7 +166,7 @@ WiFi transmit power starts at 8.5 dBm (WLED's C3 default with `LOLIN_WIFI_FIX`) 
 | | Four panels | Three panels |
 |---|---|---|
 | Matrix | 32×8, 256 LEDs | 24×8, 192 LEDs |
-| Radar on GPIO4 | none | yes: green corners while someone is there |
+| Presence sensor on GPIO4 | none | radar or SR602: green corners while someone is there, and 30 s after |
 | Loop button on GPIO3 | none | optional |
 | One-time setting | none (the build's default) | `{"Matrix":{"panels":3}}` |
 
@@ -178,8 +178,8 @@ found by the firmware or set once and kept on the board:
   the LED count (64 per panel) and the 2D layout in one go and saves them in cfg.json, which
   a firmware upload (USB or OTA) leaves alone. Only a flash erase brings back the build's
   four. Run `setup_presets.py` after changing it: it reads the width from the board.
-- **Radar: found by itself.** See [Presence (radar)](#presence-radar). A board without it
-  shows nothing.
+- **Presence sensor: found by itself**, radar or SR602 alike. See
+  [Presence sensor](#presence-sensor). A board without one shows nothing.
 - **Pages adapt to the width.** On 24 columns: Date and Time are Scrolling Text, one pair
   per panel, instead of the clock_page digits (they need 31 columns); Indoor shows
   temperature and humidity in turn, with icons, instead of side by side; Moon narrows its
@@ -187,17 +187,31 @@ found by the firmware or set once and kept on the board:
 - **Brightness 20 and the 400 mA limit on both.** The three panels ran at brightness 90
   on the classic ESP32; this firmware keeps the minimal-power setting.
 
-## Presence (radar)
+## Presence sensor
 
-The `presence_indicator` usermod reads a radar presence sensor's OUT on **GPIO4** (Hi-Link
-LD2410 family; OUT is driven to 3.3 V while someone is there) and lights the matrix's four
-corner LEDs green meanwhile: two on the leftmost panel, two on the rightmost. It is an
-overlay, drawn after every page, so it shows on the clock, the effects and the greeting
-alike and never touches presets or brightness.
+The `presence_indicator` usermod reads a presence sensor's OUT on **GPIO4** and lights the
+matrix's four corner LEDs green while someone is there, and for **30 s** after: two on the
+leftmost panel, two on the rightmost. It is an overlay, drawn after every page, so it shows
+on the clock, the effects and the greeting alike and never touches presets or brightness.
+
+Either sensor works, with no setting:
+
+| | Radar (Hi-Link LD2410 family) | SR602 PIR |
+|---|---|---|
+| Detects | anyone there, even sitting still | movement |
+| OUT | 3.3 V while someone is there, ~5 s after they leave (radar default) | 3.3 V for 2.5 s after the last movement, then ignores movement for 2 s |
+| Supply | 5V | 3.3–15 V (own 3.3 V regulator): 5V |
+
+On one wire the two look the same (3.3 V high = someone, no identity sent), so the type is
+not detected. The 30 s hold makes them behave alike instead: with the SR602 the corners stay
+lit as long as someone moves at least once every 30 s, rather than going out 2.5 s after
+they sit still; with the radar it only delays the corners going out after someone leaves.
+Change it with `{"Presence":{"hold":N}}` (0–3600 s, saved; 0 = follow the sensor exactly),
+or in Config → Usermods.
 
 Wire OUT **directly** to GPIO4, with no divider: on the classic ESP32 a divider (added for a
 5 V output that turned out to be 3.3 V) left the high level at 1–2.3 V, below the input
-threshold, and the marker flickered. The radar's VCC goes to 5V, GND to GND.
+threshold, and the marker flickered. VCC goes to 5V, GND to GND.
 
 Every 10 ms the pin is read once with the internal pull-up and once with the pull-down. A
 sensor drives its output, so both reads agree; a pin with nothing on it follows the pull
@@ -208,12 +222,17 @@ board without the radar shows nothing and needs no setting, and a spike on its b
 can't flash the corners. A plain pull-down wouldn't be enough: a floating input on this
 board family measured one phantom press in ~85 s, and on a bare pin the pull-down read is
 all that separates high from low. Info shows which it is: `detected for N s`,
-`nobody for N s`, or `no sensor on GPIO4`.
+`nobody for N s` (`, corners on N s more` during the hold), or `no sensor on GPIO4`.
+
+The SR602's datasheet figures don't say whether its output drives low as well as high. If
+it doesn't, its idle output looks like a bare pin and each detection comes ~1 s late: with
+it fitted and nobody moving, Info should read `nobody for N s`, not `no sensor on GPIO4`.
 
 ```bash
 cd tools/matrix
 python3 wled_serial.py '{"Presence":{"test":true}}'   # corners on without a sensor
 python3 wled_serial.py '{"Presence":{"test":false}}'  # back to the sensor
+python3 wled_serial.py '{"Presence":{"hold":10}}'     # corners on 10 s after (saved)
 python3 wled_serial.py '{"Presence":{"pin":4}}'       # another pin (saved)
 ```
 
