@@ -20,9 +20,11 @@
    18 Countdown  a black canvas for the new_year usermod: its 10 s countdown to midnight
                  on 31 December and the minute of fireworks after it (not in the loop: the
                  usermod applies it)
-   10 Auto       playlist 11 -> 12 -> 15 -> 17 -> 16 -> 13 (5 s each) -> 14 (one full
-                 scroll, ~10 s; 15 s cap), forever; made the boot preset. The sky outside
-                 (weather, then moon) and then indoors (6 s on 24x8, to show both values).
+   19 Fireworks  a black canvas for the new_year usermod's fireworks, all year round
+   10 Auto       playlist 11 -> 12 -> 15 -> 17 -> 16 -> 13 (5 s each) -> 19 (10 s) -> 14
+                 (one full scroll, ~10 s; 15 s cap), forever; made the boot preset. The sky
+                 outside (weather, then moon) and then indoors (6 s on 24x8, to show both
+                 values).
 
 The panels are 8x8 and laid out along the matrix's long side, read from the board: side
 by side (32x8 on this ESP32-C3 build, 24x8 on the classic-ESP32 one) or stacked.
@@ -131,19 +133,17 @@ def main():
     time.sleep(2.5)
     print("saved 14 Greeting")
 
-    # Weather, Indoor, Moon and Countdown pages: canvases for their usermods.
+    # Weather, Indoor, Moon, Countdown and Fireworks pages: canvases for their usermods.
     canvas_preset(s, 15, "Weather", whole)
     canvas_preset(s, 16, "Indoor", whole)
     canvas_preset(s, 17, "Moon", whole)
     canvas_preset(s, 18, "Countdown", whole)
-    # 19 was a PS Fireworks preset; the new_year usermod draws its own fireworks now.
-    send(s, {"pdel": 19})
-    time.sleep(1)
+    canvas_preset(s, 19, "Fireworks", whole)
 
     # 14's duration is only a cap: the usermod moves on once the text has scrolled through.
     # 16 shows both values at once from 32 columns; narrower, it needs 6 s: 3 s of
     # temperature, then 3 s of humidity.
-    pages, durs = [11, 12, 15, 17, 13, 14], [50, 50, 50, 50, 50, 150]
+    pages, durs = [11, 12, 15, 17, 13, 19, 14], [50, 50, 50, 50, 50, 100, 150]
     if INDOOR_IN_LOOP:
         pages.insert(4, 16)  # after the moon
         durs.insert(4, 50 if max(w, h) >= 32 else 60)

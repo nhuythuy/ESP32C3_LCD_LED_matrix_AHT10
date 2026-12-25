@@ -33,6 +33,8 @@ so nothing can be pushed into ESP32_LED_matrix's repo by mistake.
     each field its own colour: temperature orange, humidity blue;
   - **Animation** (5 s): one of 8 non-audio 2D effects (IDs 176–183) with a random
     palette, re-rolled each round;
+  - **Fireworks** (10 s): rockets bursting into sparks, the same as after midnight on New
+    Year's Eve (see [New Year countdown](#new-year-countdown));
   - **Greeting** (~10 s): one line scrolling across all four panels in the 8 px font,
     the letters fading from one colour at the top to another at the bottom. The page
     ends when the text has scrolled through once (15 s cap).
@@ -283,7 +285,11 @@ WLED's own PS Fireworks was tried first: on this panel its bursts came out as bl
 its first rockets launch ~12 s apart, which left most of the minute dark. The look is set
 by the constants at the top of `usermods/new_year/new_year.cpp`.
 
-Rehearse it any day; it goes back to Auto by itself afterwards:
+The same fireworks, without the year, are also the **Fireworks** page (preset 19, a black
+canvas) in the Auto loop all year: 10 s, between Animation and the Greeting. Each visit
+starts with a clear sky and a rocket at once. `{"ps":19}` shows it by hand.
+
+Rehearse the New Year show any day; it goes back to Auto by itself afterwards:
 
 ```bash
 cd tools/matrix
@@ -291,8 +297,8 @@ python3 wled_serial.py '{"NewYear":{"test":true}}'    # the whole show, now
 python3 wled_serial.py '{"NewYear":{"test":false}}'   # stop it early
 ```
 
-Config → Usermods → NewYear: enabled, preset (the canvas, 18), fireworks-s (seconds of
-fireworks, default 60).
+Config → Usermods → NewYear: enabled, preset (the countdown's canvas, 18), fireworks-s
+(seconds of fireworks after midnight, default 60), page-preset (the Fireworks page, 19).
 
 ## Weather
 

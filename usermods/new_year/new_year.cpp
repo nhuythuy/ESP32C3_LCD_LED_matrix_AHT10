@@ -1,4 +1,4 @@
-// New Year countdown and fireworks
+// New Year countdown and fireworks, and the Fireworks page
 //
 // 31 December, 23:59:50: the panels count down the last ten seconds, 10 to 1, in the weather
 // page's big digits -- gold, the last three red, each flaring up as its second starts and
@@ -21,7 +21,11 @@
 // Both parts are drawn on a black canvas (preset 18, "Countdown"). The mod clears the frame
 // before drawing, so it also works if that preset is missing.
 //
-// Settings -> Usermods -> NewYear: enabled, preset (18), fireworks-s (60).
+// The same fireworks, without the year or the finale, are also a page of their own: the
+// "Fireworks" page (preset 19, a black canvas too), in the Auto loop all year. Each visit
+// starts with a clear sky and a rocket at once.
+//
+// Settings -> Usermods -> NewYear: enabled, preset (18), fireworks-s (60), page-preset (19).
 // JSON state, to rehearse any day:
 //   {"NewYear":{"test":true}}    the whole show now: 10 s countdown, fireworks, back to Auto
 //   {"NewYear":{"test":false}}   stop it (back to Auto)
@@ -71,6 +75,7 @@ class NewYear : public Usermod {
     static const char _enabled[];
     static const char _preset[];
     static const char _fireworksS[];
+    static const char _pagePreset[];
 
     enum class Stage : uint8_t { Idle, Countdown, Fireworks };
 
@@ -85,6 +90,7 @@ class NewYear : public Usermod {
     bool     enabled    = true;
     uint8_t  preset     = 18;
     uint16_t fireworksS = 60;
+    uint8_t  pagePreset = 19;
 
     Stage    stage     = Stage::Idle;
     bool     test      = false;  // a rehearsal, timed by millis() instead of the clock
@@ -92,6 +98,7 @@ class NewYear : public Usermod {
     uint32_t fwStart   = 0;      // millis() the fireworks began
     uint16_t newYear   = 0;      // the year being counted in; 0 = unknown (a rehearsal without the time)
     uint16_t doneYear  = 0;      // the year whose real countdown has run
+    uint8_t  lastPreset = 0;     // to see the Fireworks page come up
 
     Spark    sparks[MAX_SPARKS];
     uint32_t lastStep   = 0;     // millis() of the last physics step
@@ -143,11 +150,18 @@ class NewYear : public Usermod {
       strip.trigger();
     }
 
-    void startFireworks() {
-      stage = Stage::Fireworks;
-      fwStart = lastStep = nextLaunch = millis();
+    void clearSky() {
+      lastStep = nextLaunch = millis();
       for (Spark &s : sparks) s.life = 0;
     }
+
+    void startFireworks() {
+      stage   = Stage::Fireworks;
+      fwStart = millis();
+      clearSky();
+    }
+
+    bool onPage() const { return stage == Stage::Idle && pagePreset && currentPreset == pagePreset; }
 
     // Back to the boot preset (Auto) -- unless the panels were switched off meanwhile: that
     // preset switches them on, and off should stay off.
@@ -207,13 +221,12 @@ class NewYear : public Usermod {
       }
     }
 
-    void step(uint32_t now, int w, int h) {
+    void step(uint32_t now, int w, int h, bool finale) {
       const uint32_t dms = min(now - lastStep, uint32_t(60));  // a stalled frame: don't jump
       lastStep = now;
       const float dt = dms / 1000.0f;
       if (int32_t(now - nextLaunch) >= 0) {
         launch(w, h);
-        const bool finale = now - fwStart + FINALE_MS >= uint32_t(fireworksS) * 1000;
         nextLaunch = now + (finale ? 120 + hw_random16(230) : 250 + hw_random16(650));
       }
       for (Spark &s : sparks) {
@@ -241,10 +254,10 @@ class NewYear : public Usermod {
       fb[py * w + px] = color_add(fb[py * w + px], col);
     }
 
-    void drawFireworks(uint32_t now) {
+    void drawFireworks(uint32_t now, bool finale) {
       const int w = Segment::maxWidth, h = Segment::maxHeight;
       if (w * h > FB_MAX) return;  // made for small panels
-      step(now, w, h);
+      step(now, w, h, finale);
       for (int i = 0; i < w * h; i++) fb[i] = 0;
       for (const Spark &s : sparks) {
         if (!s.life) continue;
@@ -336,6 +349,10 @@ class NewYear : public Usermod {
 
     void loop() override {
       if (!enabled) return;
+      if (currentPreset != lastPreset) {
+        lastPreset = currentPreset;
+        if (onPage()) clearSky();  // the Fireworks page came up
+      }
       switch (stage) {
         case Stage::Idle: {
           if (!timeKnown() || bri == 0) return;
@@ -361,11 +378,20 @@ class NewYear : public Usermod {
     }
 
     void handleOverlayDraw() override {
-      if (!enabled || stage == Stage::Idle || !strip.isMatrix) return;
-      if (stage == Stage::Countdown) { drawCountdown(); return; }
+      if (!enabled || !strip.isMatrix) return;
       const uint32_t now = millis();
-      drawFireworks(now);
-      if (newYear && now - fwStart < YEAR_MS) drawYear();
+      switch (stage) {
+        case Stage::Idle:
+          if (onPage() && currentPreset == lastPreset) drawFireworks(now, false);
+          return;
+        case Stage::Countdown:
+          drawCountdown();
+          return;
+        case Stage::Fireworks:
+          drawFireworks(now, now - fwStart + FINALE_MS >= uint32_t(fireworksS) * 1000);
+          if (newYear && now - fwStart < YEAR_MS) drawYear();
+          return;
+      }
     }
 
     void addToJsonInfo(JsonObject& root) override {
@@ -376,6 +402,7 @@ class NewYear : public Usermod {
       String s;
       switch (stage) {
         case Stage::Idle:
+          if (onPage()) s += F("Fireworks page | ");
           s += F("waiting for 31 Dec 23:59:50");
           if (!timeKnown()) s += F(" | no correct time yet");
           else if (bri == 0) s += F(" | panels off: would skip");
@@ -414,6 +441,7 @@ class NewYear : public Usermod {
       top[FPSTR(_enabled)]    = enabled;
       top[FPSTR(_preset)]     = preset;
       top[FPSTR(_fireworksS)] = fireworksS;
+      top[FPSTR(_pagePreset)] = pagePreset;
     }
 
     bool readFromConfig(JsonObject& root) override {
@@ -422,6 +450,7 @@ class NewYear : public Usermod {
       bool complete = getJsonValue(top[FPSTR(_enabled)], enabled);
       complete &= getJsonValue(top[FPSTR(_preset)], preset);
       complete &= getJsonValue(top[FPSTR(_fireworksS)], fireworksS);
+      complete &= getJsonValue(top[FPSTR(_pagePreset)], pagePreset);
       fireworksS = constrain(fireworksS, 10, 3600);
       return complete;
     }
@@ -431,6 +460,7 @@ const char NewYear::_name[]       PROGMEM = "NewYear";
 const char NewYear::_enabled[]    PROGMEM = "enabled";
 const char NewYear::_preset[]     PROGMEM = "preset";
 const char NewYear::_fireworksS[] PROGMEM = "fireworks-s";
+const char NewYear::_pagePreset[] PROGMEM = "page-preset";
 
 static NewYear new_year;
 REGISTER_USERMOD(new_year);
