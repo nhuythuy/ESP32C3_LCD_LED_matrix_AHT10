@@ -74,7 +74,29 @@ The `oled_status` usermod shows three pages, 5 s each:
 - **WiFi**: the network name and the board's IP address. While WLED's setup access point
   is up it shows **Setup AP / WLED-AP / 4.3.2.1** instead.
 
-Config → Usermods → OLED: enabled, flip (rotate 180°), page-s (seconds per page).
+**Screen time.** The OLED goes dark 5 minutes after it was last woken. This is mostly to
+keep a clock shown all day from burning into the OLED; the current it saves is only ~1 % of
+the board's. It wakes for another 5 minutes:
+- at every start;
+- on a **BOOT** press. While the screen is dark, that press only wakes it: it doesn't also
+  switch the panels off, even when held. While the screen is lit, presses work as always
+  (see `PINS_AND_BUTTONS.md`) and restart the 5 minutes;
+- by itself while there's no WiFi or the setup AP is up. It stays lit all that time and for
+  5 minutes after, because that's when the network name and 4.3.2.1 are needed.
+
+Info shows the state under **OLED**, e.g. `on, dark in 3:12` or `dark, BOOT wakes it`.
+`{"OLED":{"wake":true}}` wakes it as a press would.
+
+Config → Usermods → OLED: enabled, flip (rotate 180°), page-s (seconds per page), on-min
+(minutes lit after a wake, 5; 0 = always on).
+
+⚠️ **Change settings in the Config pages, never with a POST to `/json/cfg`.** WLED reruns its
+I2C setup on every such POST. With the bus already in use the pins can't be claimed again, so
+WLED sets them to −1 and saves that. The OLED and AHT10 then lose their bus, for good after
+the next restart. (Found on 2026-12-26.) The Config → Usermods page is safe, because it
+reruns the I2C setup only when the SDA/SCL fields change. To repair a board: download
+`/cfg.json`, set `hw.if.i2c-pin` back to `[5, 6]`, and upload it from the `/edit` page (or
+`curl -F "data=@cfg.json;filename=/cfg.json" http://<ip>/upload`). WLED restarts with it.
 
 ## Hardware and pins
 
@@ -85,7 +107,7 @@ drawing of all the wiring in [WIRING.svg](WIRING.svg).
 |------|-----|
 | 10 | WS2812B data in, panel 0 (left) → 1 → 2 → 3. The board's last free pin (see below). |
 | 5 / 6 | I2C SDA / SCL: the OLED (0x3C, on the board) and the AHT10 (0x38). These are WLED's global I2C pins (Config → Usermods, top). |
-| 9 | BOOT button = WLED button #0 (see below). |
+| 9 | BOOT button = WLED button #0 (see below). An external button can go in parallel: GPIO9 → button → GND. Strapping pin: never hold it while the board powers up or resets. |
 | 4 | Presence sensor OUT, if fitted: radar or SR602 PIR (3.3 V high = someone), wired directly, no divider: see [Presence sensor](#presence-sensor). |
 | 3 | Loop button, if fitted: pin → button → GND, then `{"AutoReturn":{"pin":3}}` once (saved). |
 | 8 | The board's own LED (active low); unused. |

@@ -20,7 +20,18 @@
 // a frame is built every 250 ms but sent only when it differs from the one on the panel:
 // about once a second on the clock page, or twice for a blinking N/A.
 //
-// Settings -> Usermods -> OLED: enabled, flip (rotate 180 degrees), page-s.
+// Screen time: the panel is switched off (SSD1306 sleep: dark, <10 uA, nothing sent)
+// `on-min` minutes (5) after the last wake, mainly so a clock shown all day doesn't burn
+// into the OLED (the current saved is ~1 % of the board's). It wakes for another `on-min`:
+//   - at every start;
+//   - on a BOOT press (WLED's button #0). While the screen is dark, that press only wakes it:
+//     the whole press, held or not, is kept from WLED, so it doesn't also switch the
+//     panels off. While it's lit, presses do what they always do and restart the time;
+//   - by itself while there's no WiFi or the setup AP is up -- it stays on all that time and
+//     for `on-min` after, since that's when the network name and 4.3.2.1 are needed.
+// on-min 0 keeps it on. JSON state {"OLED":{"wake":true}} wakes it as a press would.
+//
+// Settings -> Usermods -> OLED: enabled, flip (rotate 180 degrees), page-s, on-min.
 
 #include "wled.h"
 #include <U8g2lib.h>
@@ -32,6 +43,7 @@ constexpr uint8_t  OLED_ADDR  = 0x3C;
 constexpr uint32_t FRAME_MS   = 250;
 constexpr int      W          = 72;
 constexpr size_t   FRAME_SIZE = 72 * 40 / 8;
+constexpr uint32_t RELEASE_MS = 50;  // released this long: a waking press is over (bounce)
 
 }  // namespace
 
@@ -41,10 +53,12 @@ class OledStatus : public Usermod {
     static const char _enabled[];
     static const char _flip[];
     static const char _pageS[];
+    static const char _onMin[];
 
     bool    enabled = true;
     bool    flip    = false;
     uint8_t pageS   = 5;
+    uint8_t onMin   = 5;      // minutes lit after a wake; 0 = always on
 
     U8G2_SSD1306_72X40_ER_F_HW_I2C *oled = nullptr;
     bool     found     = false;  // answered at OLED_ADDR when started
@@ -54,9 +68,43 @@ class OledStatus : public Usermod {
     uint32_t sends     = 0;
     bool     initDone  = false;
 
+    // Screen time
+    uint32_t wokeAt     = 0;      // last wake: start, BOOT press, no WiFi (refreshed meanwhile)
+    bool     timedOut   = false;  // on-min passed since wokeAt (a flag: millis() wraps)
+    bool     dark       = false;  // panel switched off
+    bool     swallow    = false;  // a waking press is still down / bouncing: not WLED's
+    uint32_t releasedAt = 0;      // when that press was let go (0: still held)
+    uint32_t wakes      = 0;      // presses that woke the screen, since boot
+
     enum Page : uint8_t { PAGE_CLOCK, PAGE_INDOOR, PAGE_WIFI, PAGE_COUNT };
 
     static bool busReady() { return i2c_sda >= 0 && i2c_scl >= 0; }
+    static bool offline()  { return !WLED_CONNECTED || apActive; }
+
+    void wake() { wokeAt = millis(); timedOut = false; }
+
+    // For the Info page: " | on, dark in 4:12", " | dark, BOOT wakes it", ...
+    String screenState() const {
+      if (!onMin)    return F(" | always on");
+      if (dark)      return F(" | dark, BOOT wakes it");
+      if (offline()) return F(" | on: no WiFi");
+      const uint32_t since = wokeAt;  // read before millis(): loop() may move it
+      const uint32_t total = uint32_t(onMin) * 60000UL;
+      const uint32_t left  = (total - min(millis() - since, total)) / 1000;
+      char t[24];
+      snprintf(t, sizeof(t), " | on, dark in %u:%02u", unsigned(left / 60), unsigned(left % 60));
+      return t;
+    }
+
+    // Panel on/off. Before it lights up, the current frame is written while it is still
+    // dark (its memory takes writes in sleep), so the frame from before the sleep can't
+    // flash up first.
+    void setDark(bool d) {
+      if (d == dark) return;
+      dark = d;
+      if (!d) { shownValid = false; render(); lastFrame = millis(); }
+      oled->setPowerSave(d);
+    }
     static bool blinkOn()  { return (millis() / 500) % 2; }
 
     void start() {
@@ -70,6 +118,8 @@ class OledStatus : public Usermod {
       oled->begin();
       oled->setFlipMode(flip);
       shownValid = false;
+      dark       = false;
+      wake();
     }
 
     void stop() {
@@ -184,9 +234,38 @@ class OledStatus : public Usermod {
     }
 
     void loop() override {
-      if (!oled || millis() - lastFrame < FRAME_MS) return;
+      if (!oled) return;
+      if (offline()) wake();  // on while there's no WiFi, and on-min after it's back
+      if (!timedOut && onMin && millis() - wokeAt >= uint32_t(onMin) * 60000UL) timedOut = true;
+      setDark(timedOut);
+      if (dark || millis() - lastFrame < FRAME_MS) return;
       lastFrame = millis();
       render();
+    }
+
+    // BOOT is WLED's button #0. Returning true keeps this loop's reading of it from WLED.
+    bool handleButton(uint8_t b) override {
+      if (b != 0 || !oled || !found) return false;  // no screen to wake: BOOT as ever
+      const bool     pressed = isButtonPressed(b);
+      const uint32_t now     = millis();
+      if (swallow) {  // the waking press, to its release and past the contact bounce
+        if (pressed)              releasedAt = 0;
+        else if (!releasedAt)     releasedAt = now ? now : 1;
+        else if (now - releasedAt >= RELEASE_MS) swallow = false;
+        return true;
+      }
+      if (!pressed) return false;
+      wake();
+      if (!dark) return false;  // lit: the press does what it always does
+      swallow    = true;        // dark: it only wakes the screen
+      releasedAt = 0;
+      wakes++;
+      return true;
+    }
+
+    void readFromJsonState(JsonObject& root) override {
+      JsonObject cmd = root[FPSTR(_name)];
+      if (!cmd.isNull() && (cmd["wake"] | false)) wake();
     }
 
     void addToJsonInfo(JsonObject& root) override {
@@ -196,7 +275,8 @@ class OledStatus : public Usermod {
       if (!enabled) { info.add(F("disabled")); return; }
       if (!busReady()) { info.add(F("I2C pins not set")); return; }
       String s = found ? F("72x40 at 0x3C") : F("no answer at 0x3C");
-      s += F(" | "); s += sends; s += F(" frames sent");
+      if (oled) s += screenState();
+      s += F(" | "); s += sends; s += F(" frames sent, "); s += wakes; s += F(" BOOT wakes");
       info.add(s);
     }
 
@@ -205,6 +285,11 @@ class OledStatus : public Usermod {
       top[FPSTR(_enabled)] = enabled;
       top[FPSTR(_flip)]    = flip;
       top[FPSTR(_pageS)]   = pageS;
+      top[FPSTR(_onMin)]   = onMin;
+    }
+
+    void appendConfigData(Print& settingsScript) override {
+      settingsScript.print(F("addInfo('OLED:on-min',1,'min lit after start, BOOT press or WiFi loss; 0 = always on');"));
     }
 
     bool readFromConfig(JsonObject& root) override {
@@ -213,6 +298,8 @@ class OledStatus : public Usermod {
       bool complete = getJsonValue(top[FPSTR(_enabled)], enabled);
       complete &= getJsonValue(top[FPSTR(_flip)], flip);
       complete &= getJsonValue(top[FPSTR(_pageS)], pageS);
+      complete &= getJsonValue(top[FPSTR(_onMin)], onMin);
+      wake();  // a new setting counts from now
       if (oled) {  // changed in the settings page while running
         if (!enabled) stop();
         else { oled->setFlipMode(flip); shownValid = false; }
@@ -227,6 +314,7 @@ const char OledStatus::_name[]    PROGMEM = "OLED";
 const char OledStatus::_enabled[] PROGMEM = "enabled";
 const char OledStatus::_flip[]    PROGMEM = "flip";
 const char OledStatus::_pageS[]   PROGMEM = "page-s";
+const char OledStatus::_onMin[]   PROGMEM = "on-min";
 
 static OledStatus oled_status;
 REGISTER_USERMOD(oled_status);
