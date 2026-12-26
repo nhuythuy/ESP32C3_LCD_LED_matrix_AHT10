@@ -9,6 +9,8 @@
 // columns from x 8 to the right edge (x 8..31 on 32x8, x 8..23 on 24x8).
 // Everything stays in rows 0..6: row 7 belongs to the presence marker.
 
+#include <stdint.h>
+
 namespace wx {
 
 constexpr int ICON = 7;
@@ -107,5 +109,12 @@ static const char *const DIGITS[11][DIGIT_ROWS] = {
   {"...",  "...",  "...",  "###",  "...",  "...",  "..." },  // -
 };
 static const char *const DEGREE[DIGIT_ROWS] = {"##", "##", "..", "..", "..", "..", ".."};
+
+// Every unit on the panels -- the degree mark here, the percent sign of the indoor and moon
+// pages -- is drawn in this one colour, whatever colour its value has, so the number and
+// its unit read apart at a glance. Magenta-pink: no value is drawn in that hue (values are
+// ice blue, white, yellow, orange, pale yellow and blue), and it is neither red (too close
+// to orange) nor green (the presence corners). 0xRRGGBB, as WLED's RGBW32(r, g, b, 0).
+constexpr uint32_t UNIT_COLOR = 0xFF00A0;
 
 }  // namespace wx

@@ -30,11 +30,12 @@ so nothing can be pushed into ESP32_LED_matrix's repo by mistake.
     the weather page's 4×7 digits, standing still: see [Date and time](#date-and-time);
   - **Weather** (5 s): on the left panel an icon for the next hour's forecast (sun or
     moon, partly cloudy, cloud, fog, falling rain or snow, thunder); right of it the
-    temperature now, e.g. `-5°`, ice blue below 0, white, yellow from 10, orange from 20;
+    temperature now, e.g. `-5°`, ice blue below 0, white, yellow from 10, orange from 20
+    (the `°` always pink: see the note below the list);
   - **Moon** (5 s): tonight's moon, 8×8, and how much of it is lit, e.g. `97%`: see
     [Moon](#moon);
   - **Indoor** (5 s): the AHT10's temperature and humidity side by side, e.g. `22°  45%`,
-    each field its own colour: temperature orange, humidity blue;
+    each field its own colour: temperature orange, humidity blue (units pink);
   - **Animation** (5 s): one of 8 non-audio 2D effects (IDs 176–183) with a random
     palette, re-rolled each round;
   - **Fireworks** (10 s): rockets bursting into sparks, the same as after midnight on New
@@ -42,6 +43,9 @@ so nothing can be pushed into ESP32_LED_matrix's repo by mistake.
   - **Greeting** (~10 s): one line scrolling across all four panels in the 8 px font,
     the letters fading from one colour at the top to another at the bottom. The page
     ends when the text has scrolled through once (15 s cap).
+- **Units in their own colour**: every `°` and `%` on the panels is magenta-pink
+  (`wx::UNIT_COLOR` in `usermods/weather_page/weather_art.h`), whatever colour its number
+  has, so the value and its unit read apart. No value uses that hue.
 - **New Year**: on 31 December at 23:59:50 a 10-second countdown in big digits, then a
   minute of fireworks with the new year over them, then back to Auto: see
   [New Year countdown](#new-year-countdown).
@@ -149,15 +153,19 @@ The build also sets the first-boot defaults: LED data on GPIO10, 256 LEDs, 400 m
 5 / 6, button #0 on GPIO9, NTP on in CET/CEST. Together with `matrix_layout`'s 2D layout,
 a freshly erased board needs only its WiFi network and its presets.
 
-WiFi transmit power starts at 8.5 dBm (WLED's C3 default with `LOLIN_WIFI_FIX`) and is
-**13 dBm** on this board now; see WiFi below.
+WiFi transmit power is **13 dBm**. A board that starts from an empty config gets it from the
+build (`WIFI_KEEPER_TXPWR`) instead of WLED's 8.5 dBm C3 default; see WiFi below.
 
 ## First start
 
 1. Flash as above (erase first).
-2. Give it a WiFi network over USB: `python3 tools/matrix/wifi_serial.py <SSID>` asks for
-   the password at a hidden prompt. (WLED's own way, its setup access point **WLED-AP**,
-   password `wled1234`, 4.3.2.1, is hard to join on this board, see WiFi.)
+2. WiFi: nothing to do when the firmware was built with `wifi_secrets.h` (see
+   [WiFi networks](#wifi-networks)): the board starts with that list and joins whichever
+   network is in reach. For a network not in it: `python3 tools/matrix/wifi_serial.py <SSID>`
+   asks for the password at a hidden prompt. (WLED's own way, its setup access point
+   **WLED-AP**, password `wled1234`, 4.3.2.1, is hard to join on this board, see WiFi.)
+   A fresh board starts at 13 dBm transmit power (`WIFI_KEEPER_TXPWR`), which both
+   boards need (see WiFi).
 3. On the three-panel board only: `python3 tools/matrix/wled_serial.py '{"Matrix":{"panels":3}}'`
    (and `'{"AutoReturn":{"pin":3}}'` if its loop button is wired).
 4. Make the presets over USB (below). The matrix then runs the Auto cycle.
@@ -181,8 +189,8 @@ found by the firmware or set once and kept on the board:
   four. Run `setup_presets.py` after changing it: it reads the width from the board.
 - **Presence sensor: found by itself**, radar or SR602 alike. See
   [Presence sensor](#presence-sensor). A board without one shows nothing.
-- **Pages adapt to the width.** On 24 columns: Date and Time are Scrolling Text, one pair
-  per panel, instead of the clock_page digits (they need 31 columns); Indoor shows
+- **Pages adapt to the width.** On 24 columns: Date and Time use 3×7 digits instead of
+  4×7, one pair per panel (see [Date and time](#date-and-time)); Indoor shows
   temperature and humidity in turn, with icons, instead of side by side; Moon narrows its
   gap (see [Moon](#moon)). The rest centre themselves.
 - **Brightness 20 and the 400 mA limit on both.** The three panels ran at brightness 90
@@ -239,8 +247,11 @@ python3 wled_serial.py '{"Presence":{"pin":4}}'       # another pin (saved)
 
 ## WiFi
 
-The board is on **VNNO_2G** at **192.168.1.201** (2026-12-23), reachable from the PC:
-http://192.168.1.201. It rejoins within ~8 s of a restart.
+Both boards are on **VNNO_2G**, reachable from the PC:
+- **Four panels:** 192.168.1.201 (2026-12-23). It rejoins within ~8 s of a restart.
+- **Three panels:** 192.168.1.195 (2026-12-26). It joined by itself from the built-in list.
+  At 8.5 dBm it joined at boot (−70 dBm), lost the link after ~4 minutes, and couldn't get
+  it back. At 13 dBm it rejoined at once, at −62 dBm, and has held it since.
 
 This board's radio is poor, like the other small C3 boards: next to the laptop it hears
 VNNO_2G at −79 dBm where the laptop has about −50 dBm, and VNNO_BM's 2.4 GHz radio
@@ -259,8 +270,21 @@ VNNO_2G at −79 dBm where the laptop has about −50 dBm, and VNNO_BM's 2.4 GHz
 
 ## WiFi networks
 
-Add networks in Config → WiFi Setup (up to 3; the board joins the strongest it can see,
-preferring the first unless another is 10 dB stronger). The `wifi_keeper` usermod keeps a
+**Built-in networks.** `usermods/wifi_keeper/wifi_secrets.h` lists networks that are
+compiled into the firmware. The file is git-ignored because it holds real passwords. Its
+template, `wifi_secrets.example.h`, has the same shape as `WIFI_APS` in the other projects'
+`src/secrets.h`, so that block can be pasted in as is. On 2026-12-26 it held the 7 networks
+of those files (one of them open). Without the file, the firmware builds with no defaults.
+- A board with no network at all (new, or fully erased) starts with the list, and joins
+  whichever network is in reach with no setup.
+- When a firmware brings a changed list (a new network or password), it is merged in once:
+  networks the board lacks are added, and known ones get the new password. A network
+  deleted in the app stays deleted until the list changes again.
+- The Info page shows the count under WiFi keeper, e.g. `7 networks kept, 7 built in`.
+
+Add more networks in Config → WiFi Setup (up to 8 here: `WLED_MAX_WIFI_COUNT` in
+`platformio_override.ini`; WLED's default is 3). The board joins the strongest it can see,
+preferring the earlier one unless another is 10 dB stronger. The `wifi_keeper` usermod keeps a
 copy of them (names and passwords) in the ESP32's NVS flash, which a file-system wipe
 doesn't touch, and puts them back at boot if WLED's list is ever empty: after a factory
 reset the board rejoins WiFi by itself. Removing a network in the app removes it from the
@@ -314,10 +338,24 @@ seconds come from the same clock as the old Scrolling Text tokens, and follow WL
 setting. While the clock has no correct time the pages are skipped in the loop. Picked
 by hand, they show `-- -- --`.
 
-On a matrix narrower than 31 columns (three panels: 24×8) the six digits would not fit
-without scrolling. There the usermod draws nothing, and `setup_presets.py` saves the old
-Scrolling Text presets: one pair per panel in the 3×5 font. The app's Info page shows which
-is in use under **ClockPage**. Config → Usermods → ClockPage: enabled, date-preset,
+On three panels (24×8) the 4×7 digits don't fit, so the usermod switches to 3×7 digits:
+the same 7 rows of height, one column narrower. Each pair is 7 columns with 1 blank column
+after it, so every pair sits on its own panel (3 × 7 + 2 × 1 = 23 of the 24 columns). With
+only 1 column between pairs, the colours are what keep them apart:
+
+```
+AAA.AAA.B.B.BBB.CCC.CCC.     22 40 08 on 24x8: green | blue | yellow
+..A...A.B.B.B.B.C.C.C.C.
+..A...A.B.B.B.B.C.C.C.C.
+AAA.AAA.BBB.B.B.C.C.CCC.
+A...A.....B.B.B.C.C.C.C.
+A...A.....B.B.B.C.C.C.C.
+AAA.AAA...B.BBB.CCC.CCC.
+```
+
+Below 23 columns (two panels) the usermod draws nothing, and `setup_presets.py` saves
+Scrolling Text presets in the 3×5 font instead. The app's Info page shows which digits are
+in use under **ClockPage** (`4x7 digits` or `3x7 digits`). Config → Usermods → ClockPage: enabled, date-preset,
 time-preset.
 
 ## Moon
@@ -432,20 +470,24 @@ First match wins (`usermods/season_greeting/greeting_calendar.h`):
 
 | Dates | Text | Colours (top → bottom) |
 |-------|------|------------------------|
-| no correct time | God jul | white → red |
-| 26–31 Dec | Godt nyttår! | white → gold |
+| no correct time (no WiFi) | God dag! - Have a nice day! | sun yellow → sky blue |
+| 26–31 Dec | Godt nyttår 2027! (the coming year) | white → gold |
 | 1 Nov – 25 Dec | God jul 2026 | white → red |
 | 1–6 Jan (to Epiphany) | Godt nyttår 2027! | white → gold |
 | Palm Sunday – Easter Monday | God påske 2027! | yellow → orange |
-| 17 May | Gratulerer med dagen! | red → blue |
-| 23 Jun | God sankthans! | yellow → red |
-| 25–31 Oct | Happy Halloween! | orange → purple |
+| 17 May | Gratulerer med dagen 2027! | red → blue |
+| 23 Jun | God sankthans 2027! | yellow → red |
+| 25–31 Oct | Happy Halloween 2027! | orange → purple |
 | 7 Jan – February | God vinter 2027! | white → ice blue |
 | March – May | God vår 2027! | yellow → green |
 | June – August | God sommer 2027! | yellow → orange-red |
 | September – October | God høst 2027! | amber → red |
 
-The year comes from the clock. Check the rules on the PC after changing them:
+Every greeting ends with the year, which comes from the clock (NTP). Until the clock has
+the correct time (without WiFi there's no NTP) there's no date to go by, so the page shows
+"God dag! - Have a nice day!", which suits any day. From 26 December the
+year is the one about to start, so "Godt nyttår 2027!" runs unchanged from 26 Dec to
+6 Jan. Check the rules on the PC after changing them:
 
 ```bash
 cd usermods/season_greeting
@@ -486,7 +528,7 @@ cd tools/matrix && python3 setup_presets.py
 ```
 
 It reads the matrix size from the board, lays the pages out along its long side, and sets
-brightness 20 on every page. On 31 or more columns Date and Time are saved as canvases for
+brightness 20 on every page. On 23 or more columns Date and Time are saved as canvases for
 the `clock_page` usermod, narrower as Scrolling Text.
 
 `tools/matrix/wled_serial.py` sends any WLED JSON state command over USB serial (the first

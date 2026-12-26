@@ -2,8 +2,9 @@
 //
 // Drives the "Greeting" page of the clock's playlist (date -> time -> animation -> greeting):
 //   - picks the text and colours for today from greeting_calendar.h ("God jul 2026",
-//     "Godt nyttår 2027!", "God påske", ...), or plain "God jul" while the clock has no
-//     correct time;
+//     "Godt nyttår 2027!", "God påske 2027!", ... -- each ending with the year), or
+//     "God dag! - Have a nice day!" while the clock has no correct time (no WiFi, so no
+//     date to go by);
 //   - writes them into the page's Scrolling Text segment (one line across all the
 //     panels), with the letters fading from the theme's top colour to its bottom colour,
 //     in the greeting's own font: WLED's built-in fonts are ASCII only, so the mod keeps

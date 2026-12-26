@@ -193,7 +193,8 @@ class IndoorPage : public Usermod {
         }
     }
 
-    // A number and its unit (degree mark or percent sign) in the weather page's digits.
+    // A number and its unit (degree mark or percent sign) in the weather page's digits: the
+    // number in the field's colour, the unit in the shared unit colour (wx::UNIT_COLOR).
     struct Value {
       const char *const *glyphs[4];
       int n = 0;
@@ -214,7 +215,7 @@ class IndoorPage : public Usermod {
           drawRows(glyphs[i], x, wx::DIGIT_ROWS, col);
           x += strlen(glyphs[i][0]) + 1;
         }
-        drawRows(unit, x, wx::DIGIT_ROWS, col);
+        drawRows(unit, x, wx::DIGIT_ROWS, wx::UNIT_COLOR);
       }
     };
 

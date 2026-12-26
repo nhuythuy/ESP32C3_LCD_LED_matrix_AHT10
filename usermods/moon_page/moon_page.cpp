@@ -171,7 +171,7 @@ class MoonPage : public Usermod {
         drawRows(g, x, wx::DIGIT_ROWS, COL_TEXT);
         x += strlen(g[0]) + 1;
       }
-      if (fit->percent) drawRows(indoor::PERCENT, x, indoor::PERCENT_ROWS, COL_TEXT);
+      if (fit->percent) drawRows(indoor::PERCENT, x, indoor::PERCENT_ROWS, wx::UNIT_COLOR);
     }
 
     void addToJsonInfo(JsonObject& root) override {

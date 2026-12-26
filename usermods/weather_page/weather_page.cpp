@@ -238,7 +238,7 @@ class WeatherPage : public Usermod {
         drawRows(glyphs[i], x, wx::DIGIT_ROWS, col);
         x += strlen(glyphs[i][0]) + 1;
       }
-      drawRows(wx::DEGREE, x, wx::DIGIT_ROWS, col);
+      drawRows(wx::DEGREE, x, wx::DIGIT_ROWS, wx::UNIT_COLOR);
     }
 
   public:

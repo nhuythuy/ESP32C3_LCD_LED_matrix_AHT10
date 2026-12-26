@@ -4,9 +4,10 @@
    12 Time       HH | MM | SS: green | blue | yellow
                  Each field its own colour, so they read apart; each page leads with its own
                  (amber vs green), so the date can't be mistaken for the time.
-                 31 or more columns (32x8): a black canvas, and the clock_page usermod draws
-                 the pairs in the weather page's 4x7 digits, standing still. Narrower (24x8):
-                 three Scrolling Text segments in the 3x5 font, one pair per panel.
+                 23 or more columns: a black canvas, and the clock_page usermod draws the
+                 pairs in 7-row digits, standing still -- 4x7 on 32x8, 3x7 on 24x8 (one
+                 pair per panel). Narrower (16x8): three Scrolling Text segments in the 3x5
+                 font.
    13 Animation  stored as a raw API call, so the random effect (one of 8 non-audio 2D
                  effects, IDs 176-183) and palette (6-59) are re-rolled every time
    14 Greeting   one line of scrolling text across all the panels, 8 px font; text,
@@ -50,9 +51,9 @@ BRIGHTNESS = 20
 # Put the Indoor page in the loop (preset 16 is saved either way, to try by hand with
 # {"ps":16}). The page also skips itself while no sensor answers.
 INDOOR_IN_LOOP = True
-# Columns the clock_page usermod needs for DD MM YY / HH MM SS in its 4x7 digits without
-# scrolling (keep in step with WIDTH in usermods/clock_page/clock_page.cpp).
-BIG_CLOCK_COLS = 31
+# Columns the clock_page usermod needs for DD MM YY / HH MM SS in its narrower (3x7) digits
+# without scrolling (keep in step with NARROW.width() in usermods/clock_page/clock_page.cpp).
+BIG_CLOCK_COLS = 23
 
 
 def area(x, y, w, h):
@@ -121,11 +122,11 @@ def main():
     print("saved 13 Animation")
 
     # Greeting page: one segment over the whole matrix. The usermod rewrites text, colours
-    # and speed; the values here are the layout, the font and a Christmas look to start from.
-    text = text_seg(0, whole, "God jul", [255, 255, 255], font_c2=150)  # font 2: console 6x8
+    # and speed; the values here are the layout, the font and the any-day look to start from.
+    text = text_seg(0, whole, "God dag! - Have a nice day!", [255, 208, 0], font_c2=150)  # font 2: console 6x8
     text["o1"] = True                    # Gradient: colour 1 (top row) -> colour 3 (bottom row)
     text["o2"] = True                    # Custom Font: the usermod's /nordic6x8.wbf (å, æ, ø)
-    text["col"][2] = [255, 0, 0]
+    text["col"][2] = [0, 160, 255]
     send(s, {"on": True, "bri": BRIGHTNESS, "transition": 0,
              "seg": [text, {"id": 1, "stop": 0}, {"id": 2, "stop": 0}]})
     time.sleep(1.5)
