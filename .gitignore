@@ -31,3 +31,6 @@ wled-update.sh
 /wled00/wled00.ino.cpp
 /wled00/html_*.h
 /wled00/js_*.h
+
+# WiFi defaults with real passwords (template: usermods/wifi_keeper/wifi_secrets.example.h)
+/usermods/wifi_keeper/wifi_secrets.h

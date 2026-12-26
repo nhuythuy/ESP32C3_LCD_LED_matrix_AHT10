@@ -50,6 +50,8 @@ JSON command: `python3 tools/matrix/wled_serial.py '{"AutoReturn":{"night":true}
   the loop 10 minutes after the last change.
   - If the panels were switched off, they stay off. When they're switched on again, the
     10 minutes start over.
+- **Built-in WiFi networks**: the firmware carries a list of known networks (see the
+  project notes), so a new board joins one of them with no setup.
 - **Saved WiFi networks**: the board keeps its own copy of every WiFi network you add.
   - If the settings are ever wiped, the networks come back at the next start.
   - To clear the copy, send `{"WiFiKeeper":{"forget":true}}`.
