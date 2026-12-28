@@ -101,7 +101,7 @@ reruns the I2C setup only when the SDA/SCL fields change. To repair a board: dow
 ## Hardware and pins
 
 A one-page manual of the pins and buttons is in [PINS_AND_BUTTONS.md](PINS_AND_BUTTONS.md), and a
-drawing of all the wiring in [WIRING.svg](WIRING.svg).
+drawing of all the wiring in [docs/WIRING.svg](docs/WIRING.svg).
 
 | GPIO | Use |
 |------|-----|
@@ -142,14 +142,21 @@ them there. GPIO2 is a strapping pin.
 The panels and the sensor run off the board's 5 V pin, i.e. one PC USB port. The panels
 get as little as still displays:
 
-- **Brightness 20** (of 255) on every page, set by `tools/matrix/setup_presets.py`. This
+- **Brightness 8** (of 255) on every page, set by `tools/matrix/setup_presets.py`. This
   is the real saving: WLED's current estimate already includes the brightness.
 - **Current limit 400 mA** (`ABL_MILLIAMPS_DEFAULT=400`, LED Preferences → Maximum PSU
   Current). It's a safety cap, not the brightness control. WLED reserves 120 mA for the ESP
   and counts 1 mA standby per LED (256 mA). If the limit is below that sum (376 mA; 312 mA
   with three panels), it forces brightness to minimum and the panels look dark. 400 is just
   above that, and is kept on both boards.
-- **Night mode** (brightness 8) is still there, now only from JSON since there's no button:
+- **Dimmed at night**: brightness 2 from 22:00 to 7:00, on every page (`auto_return`
+  usermod). Hours, brightness and on/off: Config → Usermods → AutoReturn (`dim-from`,
+  `dim-to`, `night-bri`, `dim-on`). It follows the clock, so a reboot at night comes back
+  dimmed once the time is known. The New Year countdown and fireworks (preset 18,
+  `full-preset`) keep brightness 8. At 2 the
+  LEDs have only 3 levels, so orange looks red. To try it: `{"AutoReturn":{"test-hour":23}}`, -1 for the
+  real time.
+- **Night mode** (brightness 2 at any hour) is still there, now only from JSON since there's no button:
   `{"AutoReturn":{"night":true}}` / `false`.
 - **Standby draw.** WS2812B LEDs draw ~1 mA each even when black: ~0.25 A for the 256, at
   any brightness (~0.19 A for 192 on three panels), whenever the panels have power. Only switching the panels' 5 V off (a
@@ -215,7 +222,7 @@ found by the firmware or set once and kept on the board:
   4×7, one pair per panel (see [Date and time](#date-and-time)); Indoor shows
   temperature and humidity in turn, with icons, instead of side by side; Moon narrows its
   gap (see [Moon](#moon)). The rest centre themselves.
-- **Brightness 20 and the 400 mA limit on both.** The three panels ran at brightness 90
+- **Brightness 8 and the 400 mA limit on both.** The three panels ran at brightness 90
   on the classic ESP32; this firmware keeps the minimal-power setting.
 
 ## Presence sensor
@@ -550,7 +557,7 @@ cd tools/matrix && python3 setup_presets.py
 ```
 
 It reads the matrix size from the board, lays the pages out along its long side, and sets
-brightness 20 on every page. On 23 or more columns Date and Time are saved as canvases for
+brightness 8 on every page. On 23 or more columns Date and Time are saved as canvases for
 the `clock_page` usermod, narrower as Scrolling Text.
 
 `tools/matrix/wled_serial.py` sends any WLED JSON state command over USB serial (the first

@@ -13,6 +13,14 @@
 // applies the brightness, so no bright frame slips through). It lasts until the next short
 // press, or a reboot. Switching off and on from the app keeps it.
 //
+// Dimmed hours: from dim-from to dim-to o'clock local time (22 to 7), nothing is shown
+// brighter than `night-bri`. The hours are compared with the clock all the time instead of
+// acting once at 22:00, so a reboot in the night comes back dimmed as soon as the time is
+// known. Only the brightness is touched: the loop goes on, "off" stays off, and at 7:00 the
+// brightness from before comes back. A short press or {"night":false} ends night mode but
+// not these hours. Exception: while preset full-preset (18, the new_year usermod's
+// countdown and midnight fireworks) is up, its own brightness is kept.
+//
 // "Away" means the Auto playlist isn't running: an effect or another preset was picked
 // (picking an effect stops a playlist in WLED). The timer holds while the panels are
 // switched off -- off stays off, and switching back on starts the 10 minutes -- and while
@@ -29,16 +37,18 @@
 // pull-up is only switched on after boot, and a reset puts the pin back to its pull-down.
 //
 // ESP32-C3 build: GPIO12 is one of the C3's flash pins, so the build sets
-// AUTO_RETURN_PIN=-1 (no button) and AUTO_RETURN_NIGHT_BRI=8 (the pages run at 20 there).
+// AUTO_RETURN_PIN=-1 (no button) and AUTO_RETURN_NIGHT_BRI=2 (the pages run at 8 there).
 // Wire a button to a free pin (GPIO3 suits: pin -> button -> GND) and set the pin below.
 //
 // Settings (Config -> Usermods -> AutoReturn): enabled, preset, minutes, pin (-1 = no
-// button), night-bri. Status, night mode, and the presses seen, on the Info page.
+// button), night-bri, dim-on, dim-from, dim-to, full-preset (0 = no exception). Status, night mode, and the presses seen, on the Info page.
 // JSON state:
 //   {"AutoReturn":{"pin":12}}      move the button (-1 = none); saved
 //   {"AutoReturn":{"night":true}}  night mode on / off, as a long / short press would
 //   {"AutoReturn":{"test-s":30}}   return after 30 s instead of the minutes (0 = off); for
 //                                  testing, not saved, cleared on reboot
+//   {"AutoReturn":{"test-hour":12}} pretend it's this hour for the dimming (-1 = the real
+//                                  one); for testing, not saved, cleared on reboot
 
 #include "wled.h"
 
@@ -57,6 +67,10 @@ class AutoReturn : public Usermod {
     static const char _minutes[];
     static const char _pin[];
     static const char _nightBri[];
+    static const char _dimOn[];
+    static const char _dimFrom[];
+    static const char _dimTo[];
+    static const char _fullPreset[];
 
     static constexpr uint32_t DEBOUNCE_MS = 50;    // a level must hold this long to count
     static constexpr uint32_t LONG_MS     = 1000;  // held this long: night mode instead
@@ -66,6 +80,13 @@ class AutoReturn : public Usermod {
     uint16_t minutes  = 10;
     int8_t   pin      = AUTO_RETURN_PIN;
     uint8_t  nightBri = AUTO_RETURN_NIGHT_BRI;
+    bool     dimOn    = true;   // dimmed hours
+    uint8_t  dimFrom  = 22;
+    uint8_t  dimTo    = 7;
+    uint8_t  fullPreset = 18;   // never dimmed by the hours: the New Year show
+    int8_t   testHour = -1;
+    uint8_t  dayBri   = 0;      // brightness before the hours dimmed it; 0 = not dimmed
+    uint32_t lastDimCheck = 0;
     bool     night    = false;
     bool     pinOk    = false;
     bool     initDone = false;
@@ -85,6 +106,36 @@ class AutoReturn : public Usermod {
     uint32_t waitMs() const { return testS ? testS * 1000UL : minutes * 60000UL; }
     bool inLoop() const     { return currentPlaylist == preset; }
     bool holding() const    { return inLoop() || bri == 0 || realtimeMode != REALTIME_MODE_INACTIVE; }
+
+    bool dimHours() const {
+      if (!enabled || !dimOn || dimFrom == dimTo) return false;
+      int h = testHour;
+      if (h < 0) {
+        if (toki.getTimeSource() <= TOKI_TS_BAD) return false;  // time not known yet
+        h = hour(localTime);
+      }
+      return dimFrom < dimTo ? (h >= dimFrom && h < dimTo) : (h >= dimFrom || h < dimTo);
+    }
+
+    // Bring `bri` in line with the dimmed hours; true if it changed. Night mode goes first.
+    // briLast goes along: WLED stores it just before onStateChange, and it's what the app
+    // shows and what switching back on restores.
+    bool fitBriToHours() {
+      if (night) return false;
+      if (dimHours() && !(fullPreset && currentPreset == fullPreset)) {
+        if (bri <= nightBri) return false;  // off, or dim enough already
+        dayBri = bri;
+        bri    = briLast = nightBri;
+        return true;
+      }
+      if (!dayBri) return false;
+      const uint8_t back = dayBri;
+      dayBri = 0;
+      if (bri == 0 && briLast == nightBri) briLast = back;  // off: for when it's switched on
+      if (bri != nightBri) return false;                    // changed meanwhile: leave it
+      bri = briLast = back;
+      return true;
+    }
 
     void goBack() {
       night = false;                                 // the loop's pages bring their brightness back
@@ -123,8 +174,18 @@ class AutoReturn : public Usermod {
     }
 
     void loop() override {
-      if (!enabled || !preset) return;
+      if (!enabled) return;
       const uint32_t now = millis();
+
+      if (now - lastDimCheck >= 250) {
+        lastDimCheck = now;
+        if (fitBriToHours()) {
+          const uint32_t keep = lastChange;    // the clock's doing, not someone's:
+          stateUpdated(CALL_MODE_NO_NOTIFY);   // don't restart the wait
+          lastChange = keep;
+        }
+      }
+      if (!preset) return;
 
       if (pinOk) {
         const bool raw = digitalRead(pin);
@@ -158,10 +219,12 @@ class AutoReturn : public Usermod {
     }
 
     // Any change to the state -- from the app, a preset, the playlist -- restarts the wait.
-    // In night mode, it also gets the night brightness back (but leaves "off" alone).
+    // In night mode, it also gets the night brightness back (but leaves "off" alone), and
+    // in the dimmed hours it's capped.
     void onStateChange(uint8_t mode) override {
       lastChange = millis();
       if (night && bri && bri != nightBri) bri = nightBri;
+      fitBriToHours();
     }
 
     void addToJsonInfo(JsonObject& root) override {
@@ -172,6 +235,10 @@ class AutoReturn : public Usermod {
 
       String s;
       if (night) { s = F("night mode (bri "); s += nightBri; s += F("), "); }
+      else if (dimHours()) {
+        s += dayBri ? F("dimmed") : F("dimmed hours");
+        s += F(" until "); s += dimTo; s += F(":00, ");
+      }
       if (inLoop())                                     s += F("in the loop");
       else if (bri == 0)                                s += F("off: waits until switched on");
       else if (realtimeMode != REALTIME_MODE_INACTIVE)  s += F("realtime stream: waits");
@@ -211,6 +278,7 @@ class AutoReturn : public Usermod {
         testS      = cmd["test-s"];
         lastChange = millis();
       }
+      if (!cmd["test-hour"].isNull()) testHour = constrain(cmd["test-hour"].as<int>(), -1, 23);
       int8_t newPin = pin;
       if (getJsonValue(cmd[FPSTR(_pin)], newPin) && newPin != pin) {
         detachPin();
@@ -227,6 +295,10 @@ class AutoReturn : public Usermod {
       top[FPSTR(_minutes)] = minutes;
       top[FPSTR(_pin)]      = pin;
       top[FPSTR(_nightBri)] = nightBri;
+      top[FPSTR(_dimOn)]      = dimOn;
+      top[FPSTR(_dimFrom)]    = dimFrom;
+      top[FPSTR(_dimTo)]      = dimTo;
+      top[FPSTR(_fullPreset)] = fullPreset;
     }
 
     bool readFromConfig(JsonObject& root) override {
@@ -239,6 +311,12 @@ class AutoReturn : public Usermod {
       complete &= getJsonValue(top[FPSTR(_minutes)], minutes);
       complete &= getJsonValue(top[FPSTR(_pin)], newPin);
       complete &= getJsonValue(top[FPSTR(_nightBri)], nightBri);
+      complete &= getJsonValue(top[FPSTR(_dimOn)], dimOn);
+      complete &= getJsonValue(top[FPSTR(_dimFrom)], dimFrom);
+      complete &= getJsonValue(top[FPSTR(_dimTo)], dimTo);
+      complete &= getJsonValue(top[FPSTR(_fullPreset)], fullPreset);
+      dimFrom %= 24;  // 24 = midnight
+      dimTo   %= 24;
       if (nightBri < 1) nightBri = 1;
       if (minutes < 1) minutes = 1;
       if (initDone && (newEnabled != enabled || newPin != pin)) {
@@ -260,6 +338,10 @@ const char AutoReturn::_preset[]  PROGMEM = "preset";
 const char AutoReturn::_minutes[] PROGMEM = "minutes";
 const char AutoReturn::_pin[]     PROGMEM = "pin";
 const char AutoReturn::_nightBri[] PROGMEM = "night-bri";
+const char AutoReturn::_dimOn[]      PROGMEM = "dim-on";
+const char AutoReturn::_dimFrom[]    PROGMEM = "dim-from";
+const char AutoReturn::_dimTo[]      PROGMEM = "dim-to";
+const char AutoReturn::_fullPreset[] PROGMEM = "full-preset";
 
 static AutoReturn auto_return;
 REGISTER_USERMOD(auto_return);

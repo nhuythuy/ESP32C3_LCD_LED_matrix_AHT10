@@ -423,7 +423,7 @@
 <text x="566" y="738" font-size="14" text-anchor="start" font-weight="bold" fill="#222">Notes</text>
 <text x="566" y="762" font-size="12" text-anchor="start" font-weight="normal" fill="#222">• Pin positions are schematic: follow the GPIO labels printed on the board.</text>
 <text x="566" y="780" font-size="12" text-anchor="start" font-weight="normal" fill="#222">• Everything runs off the board's USB-C (PC or 5 V charger). WLED caps the panels</text>
-<text x="578" y="798" font-size="12" text-anchor="start" font-weight="normal" fill="#222">at 400 mA, brightness 20.</text>
+<text x="578" y="798" font-size="12" text-anchor="start" font-weight="normal" fill="#222">at 400 mA, brightness 8.</text>
 <text x="566" y="816" font-size="12" text-anchor="start" font-weight="normal" fill="#222">• The sensor needs no setting. The buttons: see below.</text>
 <text x="566" y="834" font-size="12" text-anchor="start" font-weight="normal" fill="#222">• Never use GPIO12–17 (flash) or GPIO18/19 (USB). GPIO2/8/9 are strapping</text>
 <text x="578" y="852" font-size="12" text-anchor="start" font-weight="normal" fill="#222">pins: nothing new on them (9 is BOOT, 8 the LED).</text>

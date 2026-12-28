@@ -8,7 +8,7 @@
 // build). It runs once: after that the 2D Configuration page rules, and a layout changed
 // or switched off there stays as it is.
 //
-// The same first boot also sets WLED's startup brightness to MATRIX_FIRST_BRI (20) in place
+// The same first boot also sets WLED's startup brightness to MATRIX_FIRST_BRI (8) in place
 // of WLED's 128: the panels run off USB, and until the presets exist WLED lights all of
 // them in its warm orange.
 //
@@ -28,7 +28,7 @@
   #define MATRIX_PANELS 4
 #endif
 #ifndef MATRIX_FIRST_BRI
-  #define MATRIX_FIRST_BRI 20
+  #define MATRIX_FIRST_BRI 8
 #endif
 
 constexpr uint16_t PANEL_LEDS = 64;  // 8x8

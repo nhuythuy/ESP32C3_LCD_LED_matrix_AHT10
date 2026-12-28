@@ -42,12 +42,12 @@ from wled_serial import open_port, send, summary
 
 DATE_COLORS = [[255, 110, 0], [255, 0, 180], [0, 180, 255]]   # day, month, year
 TIME_COLORS = [[0, 255, 0], [0, 90, 255], [255, 200, 0]]     # hour, minute, second
-# Minimal power: the panels run off the board's USB 5 V. 20 of 255 is low, yet leaves the
+# Minimal power: the panels run off the board's USB 5 V. 8 of 255 is low, yet leaves the
 # dimmer channels of the page colours (the blue minutes, the weather's ice blue) above
 # zero. Lower it if the panels still look brighter than needed; WLED's own estimate of the
 # current shows as "pwr" in the summary line and on the app's Info page. Brightness can't
 # cut the panels' standby draw (~1 mA per LED even when black).
-BRIGHTNESS = 20
+BRIGHTNESS = 8
 # Put the Indoor page in the loop (preset 16 is saved either way, to try by hand with
 # {"ps":16}). The page also skips itself while no sensor answers.
 INDOOR_IN_LOOP = True
