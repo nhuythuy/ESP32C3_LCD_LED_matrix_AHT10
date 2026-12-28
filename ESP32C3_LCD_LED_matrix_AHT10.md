@@ -153,7 +153,7 @@ get as little as still displays:
   usermod). Hours, brightness and on/off: Config → Usermods → AutoReturn (`dim-from`,
   `dim-to`, `night-bri`, `dim-on`). It follows the clock, so a reboot at night comes back
   dimmed once the time is known. The New Year countdown and fireworks (preset 18,
-  `full-preset`) keep brightness 8. At 2 the
+  `full-preset`) run at brightness 20, day or night. At 2 the
   LEDs have only 3 levels, so orange looks red. To try it: `{"AutoReturn":{"test-hour":23}}`, -1 for the
   real time.
 - **Night mode** (brightness 2 at any hour) is still there, now only from JSON since there's no button:
@@ -557,7 +557,7 @@ cd tools/matrix && python3 setup_presets.py
 ```
 
 It reads the matrix size from the board, lays the pages out along its long side, and sets
-brightness 8 on every page. On 23 or more columns Date and Time are saved as canvases for
+brightness 8 on every page (20 for the New Year countdown, 18). On 23 or more columns Date and Time are saved as canvases for
 the `clock_page` usermod, narrower as Scrolling Text.
 
 `tools/matrix/wled_serial.py` sends any WLED JSON state command over USB serial (the first

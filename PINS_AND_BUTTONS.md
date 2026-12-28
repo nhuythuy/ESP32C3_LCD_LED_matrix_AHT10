@@ -67,7 +67,7 @@ doesn't change that.
   - If the panels were switched off, they stay off. When they're switched on again, the
     10 minutes start over.
 - **Dimmed at night**: from 22:00 to 7:00 every page is shown at brightness 2 instead of 8,
-  except the New Year countdown and fireworks. The hours and the brightness are in
+  except the New Year countdown and fireworks, which run at 20. The hours and the brightness are in
   Config → Usermods → AutoReturn.
 - **Built-in WiFi networks**: the firmware carries a list of known networks (see the
   project notes), so a new board joins one of them with no setup.

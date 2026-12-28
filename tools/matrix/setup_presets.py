@@ -48,6 +48,9 @@ TIME_COLORS = [[0, 255, 0], [0, 90, 255], [255, 200, 0]]     # hour, minute, sec
 # current shows as "pwr" in the summary line and on the app's Info page. Brightness can't
 # cut the panels' standby draw (~1 mA per LED even when black).
 BRIGHTNESS = 8
+# The New Year countdown and fireworks (preset 18): once a year, so brighter. auto_return
+# leaves this preset out of the night dimming.
+SHOW_BRIGHTNESS = 20
 # Put the Indoor page in the loop (preset 16 is saved either way, to try by hand with
 # {"ps":16}). The page also skips itself while no sensor answers.
 INDOOR_IN_LOOP = True
@@ -79,9 +82,9 @@ def panels(w, h):
             for k in range(3)]
 
 
-def canvas_preset(s, pid, name, whole):
+def canvas_preset(s, pid, name, whole, bri=BRIGHTNESS):
     """One black Solid segment over the whole matrix, for a usermod to draw on."""
-    send(s, {"on": True, "bri": BRIGHTNESS, "transition": 0,
+    send(s, {"on": True, "bri": bri, "transition": 0,
              "seg": [dict(whole, id=0, grp=1, spc=0, of=0, on=True, bri=255, frz=False, fx=0, pal=0,
                           col=[[0, 0, 0], [0, 0, 0], [0, 0, 0]], n=name),
                      {"id": 1, "stop": 0}, {"id": 2, "stop": 0}]})
@@ -138,7 +141,7 @@ def main():
     canvas_preset(s, 15, "Weather", whole)
     canvas_preset(s, 16, "Indoor", whole)
     canvas_preset(s, 17, "Moon", whole)
-    canvas_preset(s, 18, "Countdown", whole)
+    canvas_preset(s, 18, "Countdown", whole, SHOW_BRIGHTNESS)
     canvas_preset(s, 19, "Fireworks", whole)
 
     # 14's duration is only a cap: the usermod moves on once the text has scrolled through.
