@@ -69,6 +69,8 @@ doesn't change that.
 - **Dimmed at night**: from 22:00 to 7:00 every page is shown at brightness 2 instead of 8,
   except the New Year countdown and fireworks, which run at 20. The hours and the brightness are in
   Config → Usermods → AutoReturn.
+- **MQTT reports**: temperature, humidity and human_detected go to the HiveMQ broker every
+  5 minutes, and at once when someone comes or leaves. Topic: `nodes/<MAC address>/data`.
 - **Built-in WiFi networks**: the firmware carries a list of known networks (see the
   project notes), so a new board joins one of them with no setup.
 - **Saved WiFi networks**: the board keeps its own copy of every WiFi network you add.

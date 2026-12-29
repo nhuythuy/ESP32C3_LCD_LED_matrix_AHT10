@@ -34,6 +34,7 @@
 // Default pin GPIO4 (PRESENCE_PIN): free on the C3 board and not a strapping pin.
 
 #include "wled.h"
+#include "presence_data.h"
 #include <driver/gpio.h>
 
 #ifndef PRESENCE_PIN
@@ -86,6 +87,10 @@ class PresenceIndicator : public Usermod {
     uint32_t lvlSince   = 0;      // millis() when the probed level last changed
     uint32_t lastSample = 0;
 
+    // Shared with mqtt_report (presence_data.h).
+    um_data_t *umData  = nullptr;
+    uint8_t    umState = PRESENCE_NO_SENSOR;
+
     uint16_t edgeCount       = 0;  // level changes in the current 1 s window
     uint16_t edgesPerSec     = 0;
     uint32_t edgeWindowStart = 0;
@@ -130,8 +135,21 @@ class PresenceIndicator : public Usermod {
 
   public:
     void setup() override {
+      umData = new um_data_t;
+      umData->u_size = PRESENCE_UM_SIZE;
+      umData->u_type = new um_types_t[PRESENCE_UM_SIZE]{UMT_BYTE};
+      umData->u_data = new void *[PRESENCE_UM_SIZE]{&umState};
       attachPin();
       initDone = true;
+    }
+
+    uint16_t getId() override { return USERMOD_ID_PRESENCE; }
+
+    bool getUMData(um_data_t **data) override {
+      if (!data || !umData) return false;
+      umState = !sensor ? PRESENCE_NO_SENSOR : lit ? PRESENCE_SOMEONE : PRESENCE_NOBODY;
+      *data   = umData;
+      return true;
     }
 
     void loop() override {

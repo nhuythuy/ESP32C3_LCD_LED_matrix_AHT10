@@ -13,7 +13,7 @@ It is a copy of [ESP32_LED_matrix](../ESP32_LED_matrix) (classic ESP32, three pa
 repository is upstream WLED (`upstream` = github.com/wled/WLED). Local changes are this
 file, `PINS_AND_BUTTONS.md`, `platformio_override.ini`, the usermods `season_greeting`,
 `weather_page`, `indoor_page`, `clock_page`, `moon_page`, `new_year`, `auto_return`,
-`wifi_keeper`, `oled_status`, `matrix_layout`, `presence_indicator` in `usermods/`, `tools/matrix/`, and one patch to
+`wifi_keeper`, `oled_status`, `matrix_layout`, `mqtt_report`, `presence_indicator` in `usermods/`, `tools/matrix/`, and one patch to
 WLED itself: `wled00/button.cpp`, behind `WLED_DISABLE_BUTTON_FACTORY_RESET`.
 
 The copy has its own GitHub repo as `origin` (github.com/nhuythuy/ESP32C3_LCD_LED_matrix_AHT10),
@@ -324,6 +324,46 @@ python3 tools/matrix/wled_serial.py '{"WiFiKeeper":{"forget":true}}'
 ```
 
 Only a full flash erase (`pio run -t erase`) clears it for good.
+
+## MQTT reports
+
+The `mqtt_report` usermod sends the readings to a HiveMQ Cloud broker over TLS (port 8883).
+
+| Topic | Content (retained) |
+|---|---|
+| `nodes/<mac>/data` | the readings, QoS 1 |
+| `nodes/<mac>/status` | `online`, or `offline`: the broker sends it by itself when the board has been silent for 1 to 1.5 minutes |
+
+`<mac>` is the board's full MAC address, lower case without colons: `aca704b94d74` (three
+panels), `447b30505258` (four). It never changes, so a node keeps its topic wherever it
+goes. All nodes at once: subscribe to `nodes/+/data`.
+
+```json
+{"ts":"2026-12-29T21:44:18.385Z",
+ "fs":{"temperature":20.1,"humidity":49,"human_detected":1},
+ "node":{"ssid":"...","bssid":"...","ip":"192.168.1.195","rssi":-72}}
+```
+
+- `ts` is UTC. A reading without its sensor is `null`.
+- `human_detected` follows the green corners: 1 until 30 s after the last detection.
+- Sent every 300 s (`interval-s`), and at once when `human_detected` changes.
+- **`node` is sent once**: in the first report after a start, and again when the access
+  point or the IP address has changed. The next report replaces that message on the broker,
+  so whoever wants to know where a node is has to store `node` when it comes.
+
+Broker and login are compiled in from `usermods/mqtt_report/mqtt_secrets.h` (git-ignored;
+template `mqtt_secrets.example.h`). They end up in the firmware file as well, so don't share
+a built `.bin`. The board checks the broker's certificate against ISRG Root X1.
+
+Settings: Config → Usermods → MqttReport (`enabled`, `interval-s`). The Info page shows the
+state and the reason of the last restart. `{"MqttReport":{"send":true}}` reports at once. "TLS error 62" there means the
+broker's certificate wasn't trusted, "refused by the broker" a wrong login.
+
+Why two extra libraries (ESP_SSLClient, MQTT): WLED's own MQTT has no TLS, and the framework
+this WLED builds on has TLS compiled out. TLS takes ~20 KB of heap and ~95 KB of flash (90 %
+used now). After adding a dependency to a usermod's `library.json`, delete
+`.pio/libdeps/esp32c3_matrix/integrity.dat` and the usermod's `.pio-link` there, or
+PlatformIO won't fetch it.
 
 ## Indoor sensor (AHT10)
 

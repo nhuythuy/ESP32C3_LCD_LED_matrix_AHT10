@@ -1,0 +1,8 @@
+{
+  "name": "mqtt_report",
+  "build": { "libArchive": false },
+  "dependencies": {
+    "mobizt/ESP_SSLClient": "3.1.4",
+    "256dpi/MQTT": "2.6.0"
+  }
+}

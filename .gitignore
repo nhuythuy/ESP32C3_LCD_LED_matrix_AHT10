@@ -34,3 +34,6 @@ wled-update.sh
 
 # WiFi defaults with real passwords (template: usermods/wifi_keeper/wifi_secrets.example.h)
 /usermods/wifi_keeper/wifi_secrets.h
+
+# HiveMQ broker and login (template: usermods/mqtt_report/mqtt_secrets.example.h)
+/usermods/mqtt_report/mqtt_secrets.h
